@@ -11,7 +11,7 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from .models import Attempt, Job, Mark, Question, Research, Resume, ResumeMatch, Task, now
+from .models import Attempt, Job, Mark, Practice, Question, Research, Resume, ResumeMatch, Task, now
 
 T = TypeVar("T", bound=BaseModel)
 TABLES = """
@@ -23,6 +23,8 @@ CREATE INDEX IF NOT EXISTS questions_job ON questions(job_id, position);
 CREATE TABLE IF NOT EXISTS attempts (
     id TEXT PRIMARY KEY, question_id TEXT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS drafts (
+    question_id TEXT PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE, answer TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS extras (
     job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE, kind TEXT NOT NULL, data TEXT NOT NULL,
     PRIMARY KEY (job_id, kind));
@@ -88,13 +90,6 @@ class Store:
         rows = self._all("SELECT data, mark FROM questions WHERE job_id = ? ORDER BY position", job_id)
         return [Question.model_validate_json(d).model_copy(update={"mark": m}) for d, m in rows]
 
-    def mark_counts(self) -> dict[str, dict[str, int]]:
-        """How many questions of each job have each mark."""
-        counts: dict[str, dict[str, int]] = {}
-        for job_id, mark, number in self._all("SELECT job_id, mark, COUNT(*) FROM questions GROUP BY job_id, mark"):
-            counts.setdefault(job_id, {})[mark] = number
-        return counts
-
     def question(self, question_id: str) -> tuple[str, Question] | None:
         """The job id and the question."""
         rows = self._all("SELECT job_id, data, mark FROM questions WHERE id = ?", question_id)
@@ -120,7 +115,9 @@ class Store:
     # Practice
 
     def add_attempt(self, attempt: Attempt) -> None:
+        """Also sets the mark and deletes the draft, which is now the answer."""
         self._write([
+            ("DELETE FROM drafts WHERE question_id = ?", (attempt.question_id,)),
             ("INSERT INTO attempts (id, question_id, created_at, data) VALUES (?, ?, ?, ?)",
              (attempt.id, attempt.question_id, attempt.created_at, attempt.model_dump_json())),
             ("UPDATE questions SET mark = ? WHERE id = ?", (attempt.mark, attempt.question_id)),
@@ -132,7 +129,18 @@ class Store:
                          "WHERE q.job_id = ? ORDER BY a.created_at, a.rowid", job_id)
         return [Attempt.model_validate_json(d) for (d,) in rows]
 
-    # Research and resume match, one of each per job
+    def drafts(self, job_id: str) -> dict[str, str]:
+        """Answers that were begun and not submitted, by question id."""
+        return dict(self._all("SELECT d.question_id, d.answer FROM drafts d JOIN questions q ON q.id = d.question_id WHERE q.job_id = ?", job_id))
+
+    def save_draft(self, question_id: str, answer: str) -> None:
+        """An empty one is deleted."""
+        statements: list[tuple[str, tuple]] = [("DELETE FROM drafts WHERE question_id = ?", (question_id,))]
+        if answer.strip():
+            statements.append(("INSERT INTO drafts (question_id, answer) VALUES (?, ?)", (question_id, answer)))
+        self._write(statements)
+
+    # Research, resume match and practice session, one of each per job
 
     def _extra(self, job_id: str, kind: str, shape: type[T]) -> T | None:
         rows = self._all("SELECT data FROM extras WHERE job_id = ? AND kind = ?", job_id, kind)
@@ -144,8 +152,11 @@ class Store:
     def match(self, job_id: str) -> ResumeMatch | None:
         return self._extra(job_id, "match", ResumeMatch)
 
-    def save_extra(self, job_id: str, value: Research | ResumeMatch) -> None:
-        kind = "research" if isinstance(value, Research) else "match"
+    def practice(self, job_id: str) -> Practice | None:
+        return self._extra(job_id, "practice", Practice)
+
+    def save_extra(self, job_id: str, value: Research | ResumeMatch | Practice) -> None:
+        kind = {Research: "research", ResumeMatch: "match", Practice: "practice"}[type(value)]
         self._write([("INSERT INTO extras (job_id, kind, data) VALUES (?, ?, ?) "
                       "ON CONFLICT(job_id, kind) DO UPDATE SET data = excluded.data",
                       (job_id, kind, value.model_dump_json()))])

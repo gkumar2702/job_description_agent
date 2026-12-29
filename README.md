@@ -73,7 +73,7 @@ Answers can still be wrong. Check anything you plan to say in an interview.
 
 ## Your data
 
-- Jobs, answers, your resume and the Google sign-in are saved in `~/.jd-agent`, readable only by your user account. Delete that folder to remove everything.
+- Jobs, answers (also unfinished ones), your resume and the Google sign-in are saved in `~/.jd-agent`, readable only by your user account. Delete that folder to remove everything.
 - Job descriptions, your practice answers and your resume are sent to Claude. Web searches contain only the company name and the role.
 - The page is available only on this computer. It has no password, so other people who are logged in to the same computer could open it while the app runs.
 - Text from emails and files is treated as untrusted. Claude gets no tools while it reads them.

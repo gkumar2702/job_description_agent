@@ -21,7 +21,7 @@ function groups(jobs) {
 async function remove(job) {
   const yes = await confirmDialog({
     title: `Delete “${job.title}”?`,
-    text: `This deletes the job description, its details, ${job.questions ? `${plural(job.questions, "question")} with marks and practice answers, ` : ""}`
+    text: `This deletes the job description, its details, ${job.view.questions.length ? `${plural(job.view.questions.length, "question")} with marks and practice answers, ` : ""}`
       + "the company search and the resume comparison. It can't be undone.",
     yes: "Delete the job",
   });

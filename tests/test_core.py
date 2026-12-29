@@ -141,10 +141,24 @@ async def test_claude_failures_are_explained(tmp_path, script, message):
         await Claude(path=command(tmp_path, script), timeout=1).ask("s", "u", Shape)
 
 
-async def test_claude_missing(monkeypatch):
-    monkeypatch.setattr("shutil.which", lambda *a, **k: None)
+async def test_claude_missing(tmp_path, monkeypatch):
+    found = None
+    monkeypatch.setattr("shutil.which", lambda *a, **k: found)
+    claude = Claude()
+    assert await claude.status() == "missing"
     with pytest.raises(Problem, match="not found"):
-        await Claude().ask("s", "u", Shape)
+        await claude.ask("s", "u", Shape)
+    found = command(tmp_path, """echo '{"loggedIn": true}'""")  # installed while the app runs
+    assert await claude.status() == "ready"
+
+
+@pytest.mark.parametrize(("script", "status"), [
+    ("""[ "$1 $2" = "auth status" ] && echo '{"loggedIn": true, "email": "a@example.com"}'""", "ready"),
+    ("""echo '{"loggedIn": false}'; exit 1""", "signed_out"),
+    ("echo 'unknown command'; exit 1", "unknown"), ("echo '[]'", "unknown"), ("exit 1", "unknown"),
+])
+async def test_claude_sign_in(tmp_path, script, status):
+    assert await Claude(path=command(tmp_path, script)).status() == status
 
 
 def test_document_cannot_be_closed_from_inside():

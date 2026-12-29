@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,6 +32,7 @@ ROUNDS: dict[str, str] = {
     "behavioural": "Behavioural",
     "hiring_manager": "Hiring manager",
 }
+Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
 Mark = Literal["", "yes", "partly", "no"]  # not answered, ✓, ~, ✗
 
 
@@ -124,6 +125,19 @@ class Attempt(BaseModel):
     missing: list[str] = Field(default_factory=list)  # taken from Question.points, some with "(partly covered)"
     mistakes: list[str] = Field(default_factory=list)  # wrong statements in the answer
     feedback: str = ""
+
+
+class Practice(BaseModel):
+    """The practice session of a job, so that it can go on after the page was closed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    round: Round | Literal[""] = ""  # what was chosen, empty for all rounds
+    which: Literal["", "weak", "new"] = ""
+    queue: list[Id] = Field(default_factory=list, max_length=5000)  # question ids in the order of this session
+    at: Id | Literal[""] = ""  # the open question
+    shown: dict[Id, Id] = Field(default_factory=dict, max_length=5000)  # question id -> the attempt whose result is shown
+    ended: bool = False
 
 
 class Finding(BaseModel):

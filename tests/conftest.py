@@ -26,6 +26,9 @@ class FakeLLM:
         self.answers, self.links = list(answers), links or {}
         self.calls: list[tuple[str, str, type[BaseModel]]] = []
 
+    async def status(self) -> str:
+        return "ready"
+
     async def ask(self, system: str, user: str, shape: type[BaseModel]) -> BaseModel:
         self.calls.append((system, user, shape))
         assert self.answers, f"unexpected call number {len(self.calls)} for {shape.__name__}"

@@ -77,7 +77,7 @@ def test_whole_path(client, job_id):
     answered = client.post(f"/api/questions/{first}/answer", json={"answer": "x"}).json()
     assert answered["attempt"]["score"] == 50 and answered["questions"][0]["mark"] == "partly"
     assert client.put(f"/api/questions/{first}/mark", json={"mark": "yes"}).json()["questions"][0]["mark"] == "yes"
-    assert client.get("/api/jobs").json()[0]["yes"] == 1
+    assert [q["mark"] for q in client.get("/api/jobs").json()[0]["view"]["questions"]].count("yes") == 1
     client.post(f"/api/jobs/{job_id}/questions", json={"rounds": ["sql"], "count": 20})
     assert len(wait(client, job_id)["questions"]) == 4
     client.post(f"/api/jobs/{job_id}/questions", json={"rounds": ["sql"], "count": 20, "replace": True})
@@ -194,3 +194,61 @@ def test_the_user_is_told_what_the_questions_lack(client, job_id):
     task = next(t for t in wait(client, job_id)["tasks"] if t["kind"] == "questions")
     assert task["message"] == ("2 of 20 questions were written. The others did not pass the checks. "
                                "No question covers: Strong Python.")
+
+
+def test_the_list_has_the_figures_without_the_long_texts(client, job_id):
+    empty = client.get("/api/jobs").json()[0]["view"]
+    assert (empty["questions"], empty["research"], empty["match"]) == ([], None, None)
+    client.post(f"/api/jobs/{job_id}/questions", json={"rounds": ["sql"], "count": 10})
+    client.post(f"/api/jobs/{job_id}/research")
+    client.put("/api/resume", files={"file": ("cv.txt", b"SQL")})
+    client.post(f"/api/jobs/{job_id}/resume")
+    full = wait(client, job_id)
+    row = client.get("/api/jobs").json()[0]
+    brief = row["view"]
+    assert set(brief["questions"][0]) == {"id", "round", "mark", "requirement_ids", "question"}
+    assert [q["id"] for q in brief["questions"]] == [q["id"] for q in full["questions"]]
+    assert brief["job"]["details"]["company"] == {"value": "Northwind Bank"}
+    assert len(brief["job"]["details"]["requirements"]) == len(full["job"]["details"]["requirements"])
+    assert brief["match"] == {"matches": [{"requirement_id": "R1", "status": "shown"}]}
+    assert brief["research"] == {"findings": []} and brief["tasks"] == full["tasks"]
+    assert JD_TEXT.splitlines()[1] not in str(row)
+
+
+@pytest.fixture
+def question_id(client, job_id):
+    client.post(f"/api/jobs/{job_id}/questions", json={"rounds": ["sql"], "count": 10})
+    return wait(client, job_id)["questions"][0]["id"]
+
+
+def test_a_draft_is_kept_until_it_is_submitted(client, job_id, question_id):
+    draft = f"/api/questions/{question_id}/draft"
+    assert client.put(draft, json={"answer": "I rank"}).status_code == 204
+    assert client.put(draft, json={"answer": "I rank the rows"}).status_code == 204
+    assert client.get(f"/api/jobs/{job_id}").json()["drafts"] == {question_id: "I rank the rows"}
+    assert client.post(f"/api/questions/{question_id}/answer", json={"answer": "I rank the rows"}).json()["drafts"] == {}
+    client.put(draft, json={"answer": "Again"})
+    client.put(draft, json={"answer": "  "})
+    assert client.get(f"/api/jobs/{job_id}").json()["drafts"] == {}
+    client.put(draft, json={"answer": "Again"})
+    client.delete(f"/api/questions/{question_id}")
+    assert client.get(f"/api/jobs/{job_id}").json()["drafts"] == {}
+    assert client.put(draft, json={"answer": "x"}).status_code == 404
+    assert client.put(draft, json={"answer": "x" * 20_001}).status_code == 422
+
+
+def test_a_practice_session_is_kept(client, job_id, question_id):
+    path = f"/api/jobs/{job_id}/practice"
+    assert client.get(f"/api/jobs/{job_id}").json()["practice"] is None
+    session = {"round": "sql", "which": "weak", "queue": [question_id], "at": question_id, "shown": {question_id: "a1"}, "ended": False}
+    assert client.put(path, json=session).status_code == 204
+    assert client.get(f"/api/jobs/{job_id}").json()["practice"] == session
+    assert client.put(path, json={"queue": ["<b>"]}).status_code == 422
+    assert client.put(path, json={"other": 1}).status_code == 422
+    assert client.put("/api/jobs/nothing/practice", json=session).status_code == 404
+    client.put("/api/resume", files={"file": ("cv.txt", b"SQL")})  # clears the comparisons only
+    assert client.get(f"/api/jobs/{job_id}").json()["practice"] == session
+
+
+def test_the_page_learns_whether_claude_is_signed_in(client):
+    assert client.get("/api/state").json()["claude"] == "ready"

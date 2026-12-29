@@ -84,6 +84,30 @@ export async function change(method, path, body) {
   }
 }
 
+// What the user is in the middle of. The tab keeps it at once, and the app shortly after, so that it is still there
+// when the tab was closed. It changes nothing that is on the page, so it is not a `change`.
+
+const unsent = new Map(); // path -> the newest body
+let keepTimer;
+
+export function keep(path, body) {
+  unsent.set(path, body);
+  clearTimeout(keepTimer);
+  keepTimer = setTimeout(sendKept, 800);
+}
+
+/** Without waiting any longer. What can't be sent is tried again with the next change. */
+export function sendKept(leaving = false) {
+  clearTimeout(keepTimer);
+  const all = [...unsent];
+  unsent.clear();
+  return Promise.all(all.map(([path, body]) =>
+    fetch(path, { method: "PUT", body: JSON.stringify(body), headers: { "Content-Type": "application/json" }, keepalive: leaving })
+      .catch(() => { if (!unsent.has(path)) unsent.set(path, body); })));
+}
+
+window.addEventListener("pagehide", () => sendKept(true));
+
 /** A change that returns the whole job. */
 export async function changeJob(method, path, body) {
   const view = await change(method, path, body);

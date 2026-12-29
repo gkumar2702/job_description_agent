@@ -6,13 +6,15 @@ import { inline } from "./markdown.js";
 import { resumeBox } from "./resume.js";
 
 const check = () => act("check", async () => { app.state = await get("/api/state"); });
-const checkButton = () => [button("Check again", { id: "check", wait: "Checking", does: check }), errorNote("check")];
+const checkButton = (id) => [button("Check again", { id, action: "check", wait: "Checking", does: check }), errorNote("check")];
 
 /** Shown wherever Claude is needed first. */
 export function claudeWarning() {
-  return !app.state.claude_found && h("p", { class: "note" }, h("span", null,
-    "The claude command was not found. The app needs it to read job descriptions and write questions. ",
-    h("a", { id: "to-claude", href: "#/settings" }, "How to install it")));
+  const { claude } = app.state;
+  if (claude !== "missing" && claude !== "signed_out") return null;
+  return h("p", { class: "note" }, h("span", null, claude === "missing" ? "The claude command was not found." : "Claude is not signed in on this computer.",
+    " The app needs it to read job descriptions and write questions. ",
+    h("a", { id: "to-claude", href: "#/settings" }, claude === "missing" ? "How to install it" : "How to sign in")));
 }
 
 /** A message of the app, with its web addresses as links and its commands as code. */
@@ -29,7 +31,7 @@ export function gmailSteps() {
       h("li", null, "If Google refuses your account, add your address as a test user of your Google Cloud project."),
       h("li", null, "Then come back and choose “Check again”.")),
     h("p", { class: "soft" }, "The app only reads email. It never sends, changes or deletes any."),
-    h("div", null, checkButton()));
+    h("div", null, checkButton("check-gmail")));
 }
 
 function appearance() {
@@ -48,26 +50,31 @@ function appearance() {
       h("input", { type: "radio", name: "theme", id: `theme-${value}`, checked: now === value, onchange: () => choose(value) }), name)));
 }
 
+const CLAUDE = { ready: "Signed in", signed_out: "Not signed in", missing: "Not found", unknown: "Installed" };
+
 /** What the app needs, in short, for the side of every page. */
 export function setupState() {
-  const { claude_found: found, gmail, resume } = app.state;
-  return [["Claude", found, found ? "Ready" : "Not found"], ["Gmail", gmail.signed_in, gmail.signed_in ? "Signed in" : "Not signed in"], ["Resume", resume, resume ? "Added" : "Not added"]];
+  const { claude, gmail, resume } = app.state;
+  return [["Claude", claude === "ready" || claude === "unknown", CLAUDE[claude]], ["Gmail", gmail.signed_in, gmail.signed_in ? "Signed in" : "Not signed in"], ["Resume", resume, resume ? "Added" : "Not added"]];
 }
 
 const state = (good, text) => h("span", { class: `label ${good ? "mark-yes" : "mark-partly"}` }, icon(good ? "yes" : "warning"), text);
 
 export function settingsPage() {
-  const { claude_found: found, model, version } = app.state;
+  const { claude: status, model, version } = app.state;
   const [claude, gmail, resume] = setupState();
   const section = (name, [, good, text] = [], ...content) => h("section", { class: "card" }, h("div", { class: "head" }, h("h2", null, name), text && state(good, text)), content);
   return h("div", { class: "page" },
     h("h1", { tabindex: "-1" }, "Settings"),
-    h("div", { class: "columns" }, h("div", { class: "stack" }, section("Claude", claude, found
-      ? h("p", null, "The claude command was found. Model: ", h("code", null, model), ". The calls count towards the usage limit of your Claude plan.")
+    h("div", { class: "columns" }, h("div", { class: "stack" }, section("Claude", claude, claude[1]
+      ? h("p", null, "Model: ", h("code", null, model), ". The calls count towards the usage limit of your Claude plan.",
+        status === "unknown" && " The app could not check whether you are signed in.")
       : h("div", { class: "stack" },
-        h("p", null, "The claude command was not found. Without it, the app can't read job descriptions or write questions."),
-        h("p", null, "Install ", external("https://claude.com/claude-code", "Claude Code"), ", run ", h("code", null, "claude"),
-          " once to sign in, then start this app again."))),
+        h("p", null, status === "missing" ? "The claude command was not found." : "Claude is not signed in on this computer.",
+          " Without it, the app can't read job descriptions or write questions."),
+        status === "missing" ? h("p", null, "Install ", external("https://claude.com/claude-code", "Claude Code"), ", run ", h("code", null, "claude"), " once to sign in, then choose “Check again”.")
+          : h("p", null, "Run ", h("code", null, "claude"), " in the terminal, sign in, then choose “Check again”."),
+        h("div", null, checkButton("check-claude")))),
     section("Gmail", gmail, gmail[1]
       ? h("div", { class: "stack" }, h("p", null, "The app can only read email. It never sends, changes or deletes any."),
         h("p", null, "To sign out, run ", h("code", null, "jd-agent gmail-logout"), " in the terminal."))
