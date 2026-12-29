@@ -29,10 +29,6 @@ export function external(url, text) {
     h("span", { class: "unseen" }, " (opens in a new tab)"));
 }
 
-export function code(text, label = "Code") {
-  return h("pre", { tabindex: "0", role: "group", "aria-label": label }, h("code", null, text));
-}
-
 export function plural(count, one, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`;
 }

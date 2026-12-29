@@ -1,5 +1,6 @@
 // What all screens share: the data, requests, running actions, drafts and small parts of the page.
 import { h } from "./dom.js";
+import { icon } from "./icons.js";
 
 export const app = {
   state: null, // GET /api/state
@@ -12,7 +13,6 @@ export const app = {
   offline() {},
   notify() {}, // a message with a link, for work that ended after the user went elsewhere
   catchUp() {}, // reads the data again without disturbing open fields
-  showQuestion() {},
 };
 
 // Requests
@@ -191,7 +191,7 @@ export function setOpen(key, open) {
 
 export function fold(id, summary, content) {
   return h("details", { id, open: isOpen(id), ontoggle: (e) => setOpen(id, e.target.open) },
-    h("summary", { id: `${id}-s` }, summary), content);
+    h("summary", { id: `${id}-s` }, icon("next"), summary), h("div", { class: "fold" }, content));
 }
 
 // Messages
@@ -219,11 +219,12 @@ export function confirmDialog({ title, text, yes }) {
 // Marks
 
 export const NOT_ANSWERED = "Not answered";
-export const MARKS = { yes: ["✓", "Knew it"], partly: ["~", "Partly"], no: ["✗", "Didn't know"] };
+export const MARKS = { yes: "Knew it", partly: "Partly", no: "Didn't know" };
+
+export const markIcon = (mark) => icon(mark || "none", `mark-${mark || "none"}`);
 
 export function markLabel(mark) {
-  const [sign, text] = MARKS[mark] ?? ["·", NOT_ANSWERED];
-  return h("span", { class: `mark-${mark || "none"}` }, h("span", { "aria-hidden": "true" }, `${sign} `), text);
+  return h("span", { class: `label mark-${mark || "none"}` }, markIcon(mark), MARKS[mark] ?? NOT_ANSWERED);
 }
 
 export const roundName = (id) => app.state?.rounds[id] ?? id;

@@ -1,6 +1,6 @@
 """Serves the page with invented data, to look at every screen. Nothing calls Claude or Google.
 
-    .venv/bin/python tests/demo.py --port 8031           # three jobs, resume, Gmail signed in
+    .venv/bin/python tests/demo.py --port 8031           # eight jobs, resume, Gmail signed in
     .venv/bin/python tests/demo.py --port 8031 --bare    # no jobs, no resume, no Gmail, no claude command
 
 The data is in a temporary folder that is deleted at the end. To see errors: search for a company whose name
@@ -198,7 +198,44 @@ def bank_match() -> ResumeMatch:
             Match(requirement_id="R8", status="missing", comment="The resume doesn't mention risk teams.")])
 
 
+MORE = [  # role, company, city, days to the interview, requirements, marks of the questions
+    ("Senior Data Analyst", "Harbour Health", "Leeds", 1, ["SQL and data modelling", "Dashboards for clinicians", "Explaining numbers to doctors"], ["yes", "no", "partly", "", "", "", "", ""]),
+    ("Marketing Analyst", "Quill Insurance", "Dublin", 16, ["SQL", "Campaign measurement"], ["yes"] * 6),
+    ("Game Data Scientist", "Copperfield Games", "Malmö", -12, ["Python", "Player retention"], ["yes", "partly", "yes", "no"]),
+    ("Senior Principal Machine Learning Platform and Experimentation Engineer, Cross-border Settlement", "The Invented International Cooperative Society for Agricultural Logistics and Cold Storage", "Thiruvananthapuram",
+     30, ["Kubernetes, feature stores and online experiments at a scale of several thousand models that are trained every day by teams in nine countries"], [""] * 5),
+    ("Reporting Analyst", "", "", None, [], []),
+]
+TASKS = [
+    ("sql", "Joins", "easy", "List the customers without an order. Which two ways do you know?", "Use `NOT EXISTS`, or a `LEFT JOIN` where the key of the order is `NULL`."),
+    ("case", "Metrics", "medium", "Sign-ups rose by 20% and active users fell. What do you check first?", "Check the definitions and the tracking, then compare the new users with the older ones."),
+    ("behavioural", "Conflict", "medium", "Tell me about a time when a colleague did not accept your analysis.", "Name the situation, what you did and what changed."),
+    ("sql", "Dates", "medium", "How do you count the users who came back within `a_column_name_that_is_much_longer_than_any_line_on_a_small_phone_can_be` days?",
+     "Join the table with itself on the user and compare the dates."),
+    ("case", "Estimation", "hard", "A dashboard is used by 40 people and takes six hours a week to maintain. The team wants to replace it with a new tool that needs three months of work. "
+     "How do you decide whether to build it, what do you need to know about the present use, and how do you explain the decision to the people who asked for it?", "Compare the cost of both ways over one year."),
+    ("behavioural", "Priorities", "easy", "Two managers ask for urgent work on the same day. What do you do?", "Ask for the decision that each result is needed for, and propose an order."),
+    ("sql", "Indexes", "hard", "When does an index make a query slower?", "When many rows are changed, or when most rows are read anyway."),
+    ("case", "Launch", "medium", "How do you measure whether a new feature worked?", "Choose the measure before the launch and keep a comparison group."),
+]
+
+
+def seed_more(store: Store) -> None:
+    for n, (role, company, city, days, needs, marks) in enumerate(MORE):
+        job = Job(
+            source=Source(text=f"[Invented example]\n{company or 'We'} looks for a {role}.\n" + "\n".join(f"- {need}" for need in needs)), created_at=f"2026-01-{10 + n}T08:00:00+00:00",
+            details=Details(company=fact(company, company), role=fact(role, role), location=fact(city, ""), rounds=["sql", "case", "behavioural"],
+                            requirements=[Requirement(id=f"R{i}", text=need, quote=need) for i, need in enumerate(needs, 1)]),
+            interview_date=None if days is None else date.today() + timedelta(days=days))
+        store.save_job(job)
+        store.add_questions(job.id, [
+            Question(round=round, topic=topic, difficulty=level, question=text, answer=answer, points=["Gives a clear answer", "Names one limit"], mark=mark,
+                     requirement_ids=[f"R{i % len(needs) + 1}"])
+            for i, ((round, topic, level, text, answer), mark) in enumerate(zip(TASKS, marks, strict=False))])
+
+
 def seed(store: Store) -> None:
+    seed_more(store)
     store.save_resume(Resume(name="invented-resume.pdf", text="Invented resume. Planned and analysed 9 A/B tests. " * 40))
     books = Job(source=Source(text=BOOKS, title="Product Analyst (forwarded)", sender="Jobs <jobs@example.com>", kind="email"), created_at="2026-01-03T08:00:00+00:00")
     freight = Job(source=Source(text=FREIGHT, title="Analytics Engineer.pdf", kind="file"), details=freight_details(), created_at="2026-01-04T08:00:00+00:00")

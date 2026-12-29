@@ -1,9 +1,10 @@
-// Writing questions, and the list of questions with their answers.
-import { act, app, busy, button, changeJob, clearError, confirmDialog, errorNote, isOpen, jobLink, jobPath, MARKS, NOT_ANSWERED, roundName, running, session, setError, setOpen } from "./app.js";
-import { code, h, plural } from "./dom.js";
+// Writing questions, and the list of questions beside the one that is being read.
+import { act, app, busy, button, changeJob, clearError, confirmDialog, errorNote, isOpen, jobLink, jobPath, markIcon, MARKS, NOT_ANSWERED, roundName, running, session, setError, setOpen } from "./app.js";
+import { h, plural } from "./dom.js";
+import { icon } from "./icons.js";
 import { inline, markdown } from "./markdown.js";
-
-const LEVELS = { easy: "Easy", medium: "Medium", hard: "Hard" };
+import { inOrder, tally } from "./progress.js";
+import { answerPart, covers, earlier, LEVELS, questionHead, setup } from "./question.js";
 
 // Writing
 
@@ -12,13 +13,13 @@ export const WRITING_TIME = "This takes about 1.5 minutes for 10 questions, 3 mi
 /** The questions that were not there when writing began. None after the message about them was used or hidden. */
 export function newQuestions() {
   const before = session.get(`before-${app.view.job.id}`);
-  return before ? app.view.questions.filter((q) => !before.includes(q.id)) : [];
+  return before ? inOrder(app.view.questions.filter((q) => !before.includes(q.id))) : [];
 }
 
 export const forgetNew = () => session.remove(`before-${app.view.job.id}`);
 
 function writeForm() {
-  const { job, questions, attempts } = app.view;
+  const { job, questions, attempts, research } = app.view;
   const key = `write-${job.id}`;
   const form = { rounds: job.details.rounds, count: 30, replace: false, ...session.get(key) };
   const keep = (change) => (e) => {
@@ -46,49 +47,27 @@ function writeForm() {
       return () => document.getElementById("step-questions")?.focus();
     });
   };
-  return h("form", { class: "stack write", onsubmit: submit },
-    h("fieldset", { class: "choices" }, h("legend", null, "Rounds"), Object.entries(app.state.rounds).map(([id, name]) => h("label", null,
+  return h("form", { class: "card write", onsubmit: submit },
+    h("fieldset", { class: "tiles" }, h("legend", null, "Interview rounds"), Object.entries(app.state.rounds).map(([id, name]) => h("label", null,
       h("input", {
         type: "checkbox", id: `round-${id}`, checked: form.rounds.includes(id),
         onchange: keep((box) => { form.rounds = Object.keys(app.state.rounds).filter((r) => (r === id ? box.checked : form.rounds.includes(r))); }),
-      }), name, job.details.rounds.includes(id) && h("span", { class: "soft" }, " suggested")))),
-    h("fieldset", { class: "choices" }, h("legend", null, "Number of questions"), [10, 20, 30, 50].map((n) => h("label", null,
-      h("input", { type: "radio", name: "count", id: `count-${n}`, checked: form.count === n, onchange: keep(() => { form.count = n; }) }), n))),
-    questions.length > 0 && h("fieldset", { class: "choices" }, h("legend", null, "Questions you have"),
-      [[false, "Keep them and add new ones"], [true, "Replace them"]].map(([value, name]) => h("label", null,
-        h("input", { type: "radio", name: "replace", id: `replace-${value}`, checked: form.replace === value, onchange: keep(() => { form.replace = value; }) }), name))),
+      }), h("span", null, name, job.details.rounds.includes(id) && h("small", null, "Suggested for this job"))))),
+    h("div", { class: "row wide-gap" },
+      h("fieldset", { class: "segments" }, h("legend", null, "Number of questions"), [10, 20, 30, 50].map((n) => h("label", null,
+        h("input", { type: "radio", name: "count", id: `count-${n}`, checked: form.count === n, onchange: keep(() => { form.count = n; }) }), n))),
+      questions.length > 0 && h("fieldset", { class: "segments" }, h("legend", null, "Questions you have"),
+        [[false, "Keep and add"], [true, "Replace"]].map(([value, name]) => h("label", null,
+          h("input", { type: "radio", name: "replace", id: `replace-${value}`, checked: form.replace === value, onchange: keep(() => { form.replace = value; }) }), name)))),
     errorNote("write"),
-    h("p", { class: "soft", id: "write-time" }, WRITING_TIME),
-    h("div", null, h("button", { class: "button main", id: "write", "aria-describedby": "write-time", "aria-disabled": busy("write") || running("questions") ? "true" : null },
-      busy("write") ? "Starting" : "Write questions")));
+    h("div", { class: "row" },
+      h("button", { class: "button main", id: "write", "aria-describedby": "write-time", "aria-disabled": busy("write") || running("questions") ? "true" : null },
+        busy("write") ? "Starting" : "Write questions"),
+      h("p", { class: "soft grow", id: "write-time" }, WRITING_TIME, " ",
+        research ? "What the company search found is used." : ["You can ", h("a", { id: "to-company", href: jobLink("company") }, "search the company"), " first. The questions then use what it finds."])));
 }
 
-// Parts that practice also uses
-
-/** Answer, points and code with its real output. */
-export function answerPart(q) {
-  return h("div", { class: "answer" },
-    markdown(q.answer),
-    q.code && [
-      code(q.code, "Solution"),
-      q.output && [h("p", { class: "caption" }, "Output"), code(q.output, "Output")],
-    ],
-    q.tested === "tested" && h("p", { class: "mark-yes" }, "Tested: this code was run."),
-    q.tested === "not_tested" && h("p", { class: "mark-partly" }, `Not tested: ${q.test_note || "no reason was given"}`),
-    q.points.length > 0 && [h("p", { class: "caption" }, "What an interviewer looks for"), h("ul", null, q.points.map((p) => h("li", null, inline(p))))]);
-}
-
-export function questionHead(q) {
-  return h("p", { class: "soft" }, [roundName(q.round), q.topic, LEVELS[q.difficulty]].filter(Boolean).join(" · "));
-}
-
-export function covers(q) {
-  const known = new Map(app.view.job.details?.requirements.map((r) => [r.id, r.text]));
-  const texts = q.requirement_ids.map((id) => known.get(id)).filter(Boolean);
-  return texts.length > 0 && h("p", { class: "soft" }, `Requirement: ${texts.join("; ")}`);
-}
-
-// The list
+// The question that is being read
 
 /** Shows and hides one part of a question. */
 function toggle(q, part, label) {
@@ -101,22 +80,22 @@ function toggle(q, part, label) {
 
 const part = (q, name, content) => h("div", { id: `${q.id}-${name}`, hidden: !isOpen(`${q.id}-${name}`) }, isOpen(`${q.id}-${name}`) && content());
 
-function markButtons(q, filter) {
+function markButtons(q) {
   const action = `mark-${q.id}`;
-  return h("div", { class: "marks", role: "group", "aria-label": "How well did you know it?" }, Object.entries(MARKS).map(([mark, [sign, text]]) => {
+  return h("div", { class: "marks", role: "group", "aria-label": "How well did you know it?" }, Object.entries(MARKS).map(([mark, text]) => {
     const on = q.mark === mark;
-    return button([h("span", { "aria-hidden": "true" }, sign), ` ${text}`], {
-      id: `${action}-${mark}`, action, kind: `mark ${on ? `on-${mark}` : ""}`, "aria-pressed": String(on),
+    return button([icon(mark), text], {
+      id: `${action}-${mark}`, action, kind: `mark ${on ? `on-${mark}` : ""}`, wait: [icon(mark), text], "aria-pressed": String(on),
       does: () => {
-        filter.keep.push(q.id); // it stays in view although the filter may no longer fit
-        session.set(filterKey(), filter);
+        const filter = readFilter();
+        session.set(filterKey(), { ...filter, keep: [...filter.keep, q.id] }); // it stays in the list although the filter may no longer fit
         act(action, () => changeJob("PUT", `/api/questions/${q.id}/mark`, { mark: on ? "" : mark }));
       },
     });
   }));
 }
 
-async function remove(q) {
+async function remove(q, after) {
   const count = app.view.attempts.filter((a) => a.question_id === q.id).length;
   const yes = await confirmDialog({
     title: "Delete this question?",
@@ -125,84 +104,134 @@ async function remove(q) {
   });
   if (!yes) return;
   act(`drop-${q.id}`, async () => {
+    const here = app.route;
     await changeJob("DELETE", `/api/questions/${q.id}`);
     session.forget(q.id);
+    if (app.route === here && here.question) app.goTo(link(after));
   });
 }
 
-function item(q, number, filter) {
-  return h("li", { class: "question" },
-    h("span", { class: "number", "aria-hidden": "true" }, number),
-    h("article", { id: `question-${q.id}`, tabindex: "-1", "aria-label": `Question ${number}` },
-      questionHead(q),
-      h("div", { class: "ask" }, markdown(q.question)),
-      covers(q),
-      h("div", { class: "row" },
-        q.setup && toggle(q, "setup", "setup code"), q.hint && toggle(q, "hint", "hint"), toggle(q, "answer", "answer")),
-      part(q, "setup", () => code(q.setup, "Setup code")),
-      part(q, "hint", () => h("div", { class: "hint" }, markdown(q.hint))),
-      part(q, "answer", () => answerPart(q)),
-      h("div", { class: "foot" }, markButtons(q, filter),
-        h("div", { class: "row" },
-          h("a", { class: "button quiet", id: `practise-${q.id}`, href: `${jobLink("practice")}/${q.id}` }, "Practise"),
-          button("Delete", { id: `drop-${q.id}`, kind: "quiet", wait: "Deleting", "aria-label": `Delete question ${number}`, does: () => remove(q) }))),
-      errorNote(`mark-${q.id}`), errorNote(`drop-${q.id}`)));
+const link = (q) => (q ? `${jobLink("questions")}/${q.id}` : jobLink("questions"));
+
+function reader(q, shown) {
+  const all = inOrder(app.view.questions);
+  const at = shown.indexOf(q);
+  const before = shown[at - 1];
+  const after = shown[at + 1];
+  const step = (to, id, name, sign) => h("a", { class: "button", id, href: to && link(to), "aria-disabled": to ? null : "true", role: to ? null : "link" },
+    id === "before" && icon(sign), name, id === "after" && icon(sign));
+  return h("article", { class: "card reader", id: "reader", "aria-labelledby": "reader-title" },
+    h("a", { class: "button quiet narrow-only", id: "to-list", href: jobLink("questions") }, icon("back"), "All questions"),
+    h("div", { class: "head" }, h("h2", { id: "reader-title", tabindex: "-1" }, `Question ${all.indexOf(q) + 1}`), questionHead(q)),
+    h("div", { class: "ask" }, markdown(q.question)), covers(q), setup(q),
+    h("div", { class: "row" }, toggle(q, "answer", "answer"), q.hint && toggle(q, "hint", "hint"),
+      h("a", { class: "button", id: `practise-${q.id}`, href: `${jobLink("practice")}/${q.id}` }, icon("practice"), "Practise this question")),
+    part(q, "hint", () => h("div", { class: "hint" }, markdown(q.hint))),
+    part(q, "answer", () => answerPart(q)),
+    h("div", { class: "rate" }, h("h3", { class: "caption" }, "How well did you know it?"), markButtons(q), errorNote(`mark-${q.id}`)),
+    earlier(q, app.view.attempts.filter((a) => a.question_id === q.id), "Your practice answers"),
+    h("div", { class: "foot" }, h("div", { class: "row" }, step(before, "before", "Previous", "back"), step(after, "after", "Next", "next")),
+      button([icon("trash"), "Delete"], { id: `drop-${q.id}`, kind: "quiet", wait: "Deleting", "aria-label": "Delete this question", does: () => remove(q, after ?? before) })),
+    errorNote(`drop-${q.id}`));
 }
+
+// The list and its filters
 
 const NO_FILTER = { round: "", level: "", mark: "", text: "", keep: [] };
 const filterKey = () => `filter-${app.view.job.id}`;
-export const clearFilter = () => session.remove(filterKey());
+const readFilter = () => ({ ...NO_FILTER, ...session.get(filterKey()) });
+export const setFilter = (filter) => session.set(filterKey(), { ...NO_FILTER, ...filter });
 
-function matches(q, filter) {
-  return filter.keep.includes(q.id) || ((!filter.round || q.round === filter.round) && (!filter.level || q.difficulty === filter.level)
-    && (!filter.mark || (q.mark || "none") === filter.mark)
-    && `${q.question} ${q.topic}`.toLowerCase().includes(filter.text.trim().toLowerCase()));
+const TESTS = {
+  round: (q, f) => !f.round || q.round === f.round,
+  level: (q, f) => !f.level || q.difficulty === f.level,
+  mark: (q, f) => !f.mark || (q.mark || "none") === f.mark,
+  text: (q, f) => `${q.question} ${q.topic}`.toLowerCase().includes(f.text.trim().toLowerCase()),
+};
+const fits = (q, filter, except) => Object.entries(TESTS).every(([name, test]) => name === except || test(q, filter));
+
+function item(q, number, open, fresh) {
+  return h("li", null, h("a", { class: "item", id: `item-${q.id}`, href: link(q), "aria-current": open === q ? "true" : null },
+    h("span", { class: "number" }, number),
+    h("span", { class: "text" }, h("span", { class: "clamp" }, inline(q.question.replace(/```\w*|\s+/g, " "))), h("span", { class: "soft" }, [q.topic, LEVELS[q.difficulty]].join(" · "), fresh.has(q) && h("span", { class: "tag strong" }, "New"))),
+    h("span", { class: "end" }, markIcon(q.mark), h("span", { class: "unseen" }, MARKS[q.mark] ?? NOT_ANSWERED))));
 }
 
-function list(filter) {
-  const all = app.view.questions;
-  const shown = all.filter((q) => matches(q, filter));
-  return [
-    h("p", { class: "soft", role: "status", id: "count", tabindex: "-1" }, shown.length === all.length ? plural(all.length, "question") : `${shown.length} of ${plural(all.length, "question")}`),
-    shown.length ? h("ol", { class: "plain questions" }, shown.map((q) => item(q, all.indexOf(q) + 1, filter)))
-      : button("Clear the filters", { id: "clear", does: () => { clearFilter(); app.refresh(); document.getElementById("count").focus(); } }),
-  ];
-}
-
-function filterable() {
-  const filter = { ...NO_FILTER, ...session.get(filterKey()) };
-  const box = h("div", null, list(filter));
-  const set = (field) => (e) => {
-    filter[field] = e.target.value;
+function browser() {
+  const all = inOrder(app.view.questions);
+  const filter = readFilter();
+  const wanted = all.find((q) => q.id === app.route.question);
+  const fresh = new Set(newQuestions());
+  const chips = h("div", { class: "chips", role: "group", "aria-label": "Show questions by mark" });
+  const list = h("div", { class: "list", id: "list" });
+  const pane = h("div", { class: "pane" });
+  const change = (field, value) => {
+    filter[field] = value;
     filter.keep = [];
     session.set(filterKey(), filter);
-    box.replaceChildren(...list(filter).filter(Boolean));
+    fill();
+    if (!app.route.question) read();
   };
-  const choice = (field, label, options) => h("div", null, h("label", { for: `filter-${field}` }, label),
-    h("select", { id: `filter-${field}`, value: filter[field], onchange: set(field) }, h("option", { value: "" }, "All"),
-      options.map(([value, name]) => h("option", { value }, name))));
-  const present = Object.entries(app.state.rounds).filter(([id]) => app.view.questions.some((q) => q.round === id));
-  return [
-    h("div", { class: "fields", role: "search", "aria-label": "Filter the questions" },
-      choice("round", "Round", present), choice("level", "Difficulty", Object.entries(LEVELS)),
-      choice("mark", "Mark", [["none", NOT_ANSWERED], ...Object.entries(MARKS).map(([id, [sign, text]]) => [id, `${sign} ${text}`])]),
-      h("div", null, h("label", { for: "filter-text" }, "Search"), h("input", { type: "search", id: "filter-text", value: filter.text, oninput: set("text") }))),
-    box,
-  ];
+  const choice = (field, label, first, options) => {
+    const names = [["", first], ...options];
+    const select = h("select", { id: `filter-${field}`, "aria-label": label, value: filter[field], onchange: (e) => change(field, e.target.value) }, names.map(([value]) => h("option", { value })));
+    select.value = filter[field];
+    const count = () => names.forEach(([value, name], n) => {
+      select.options[n].textContent = `${name} (${all.filter((q) => fits(q, { ...filter, [field]: value })).length})`;
+    });
+    return { select, count };
+  };
+  const present = Object.entries(app.state.rounds).filter(([id]) => all.some((q) => q.round === id));
+  const round = choice("round", "Round", "All rounds", present);
+  const level = choice("level", "Difficulty", "All difficulties", Object.entries(LEVELS));
+  let shown;
+  function fill() {
+    shown = all.filter((q) => filter.keep.includes(q.id) || fits(q, filter));
+    round.count();
+    level.count();
+    const counts = tally(all.filter((q) => fits(q, filter, "mark")));
+    const focused = document.activeElement?.id;
+    chips.replaceChildren(...[["", "All", counts.all], ["none", NOT_ANSWERED, counts[""]], ...Object.entries(MARKS).toReversed().map(([mark, name]) => [mark, name, counts[mark]])]
+      .map(([mark, name, count]) => h("button", { type: "button", class: "chip", id: `chip-${mark || "all"}`, "aria-pressed": String(filter.mark === mark), onclick: () => change("mark", mark) },
+        mark && markIcon(mark === "none" ? "" : mark), name, h("b", null, count))));
+    const groups = present.map(([id]) => [id, shown.filter((q) => q.round === id)]).filter(([, group]) => group.length);
+    const open = wanted ?? shown[0];
+    list.replaceChildren(
+      h("p", { class: "soft count", role: "status", id: "count", tabindex: "-1" }, shown.length === all.length ? plural(all.length, "question") : `${shown.length} of ${plural(all.length, "question")}`),
+      ...groups.map(([id, group]) => h("section", null, h("h2", null, roundName(id), h("span", { class: "soft" }, group.length)),
+        h("ol", { class: "plain" }, group.map((q) => item(q, all.indexOf(q) + 1, open, fresh))))),
+      ...(shown.length ? [] : [h("p", null, "No question fits these filters."),
+        button("Clear the filters", { id: "clear", does: () => { session.remove(filterKey()); app.refresh(); document.getElementById("count").focus(); } })]));
+    if (focused?.startsWith("chip-")) document.getElementById(focused)?.focus();
+  }
+  function read() {
+    const q = wanted ?? shown[0];
+    pane.replaceChildren(q ? reader(q, shown) : "");
+  }
+  fill();
+  read();
+  return h("div", { class: `browser ${app.route.question ? "reading" : ""}` },
+    h("div", { class: "filters", role: "search", "aria-label": "Filter the questions" },
+      h("div", { class: "search" }, icon("search"), h("input", { type: "search", id: "filter-text", "aria-label": "Search the questions", placeholder: "Search", value: filter.text, oninput: (e) => change("text", e.target.value) })),
+      round.select, level.select, chips),
+    app.route.question && !wanted ? h("p", { class: "note" }, "This question doesn't exist any more. Choose another one from the list.") : null,
+    list, pane);
 }
 
 export function questionsTab() {
   const { job, questions } = app.view;
   const working = running("questions");
-  if (!questions.length) {
-    return [h("h2", null, "Questions"), working ? h("p", null, "The questions appear here when all of them are written and checked.") : writeForm()];
-  }
   const key = `write-${job.id}`;
   const open = isOpen(key) && !working;
+  if (!questions.length) {
+    return [h("h1", { tabindex: "-1" }, "Questions"),
+      h("p", { class: "lead" }, "Claude writes interview questions from the requirements. Each has an answer, the points an interviewer looks for and often a hint. Code in the answers is run where possible, and the result is shown."),
+      working ? h("p", { class: "card" }, "The questions appear here when all of them are written and checked.") : writeForm()];
+  }
   return [
-    h("div", { class: "head" }, h("h2", null, "Questions"), !working && button(open ? "Close" : "Write more questions", {
+    h("div", { class: "head" }, h("h1", { tabindex: "-1" }, "Questions"), !working && button(open ? "Close" : [icon("add"), "Write more questions"], {
       id: "write-more", "aria-expanded": String(open), does: () => { setOpen(key, !open); app.refresh(); },
     })),
-    open && writeForm(), filterable(),
+    open && writeForm(), browser(),
   ];
 }

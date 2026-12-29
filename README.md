@@ -2,12 +2,13 @@
 
 Turns a job description into interview preparation. It runs on your own computer, with a web page at `http://localhost:8020`.
 
-![The questions of an example job](docs/questions.png)
+![The overview of an example job](docs/overview.png)
 
 You give it a job description. It gives you:
 
 | | |
 |---|---|
+| **Overview** | The next step, how ready you are for each round, your weak questions, and which requirements have no question or are missing from your resume |
 | **Details** | Company, role, location, work mode, experience, salary and requirements. Each one shows the words it came from. What the text doesn't say stays empty |
 | **Questions** | 10 to 50 questions for the interview rounds you choose, each with a hint, an answer, the points an interviewer looks for and the requirement it covers |
 | **Practice** | You type an answer. It is marked against the interviewer's points, and weak questions come back first |
@@ -15,9 +16,24 @@ You give it a job description. It gives you:
 | **Resume** | Which requirements your resume shows, partly shows or misses, with the line from your resume |
 | **Export** | The whole guide as Markdown or PDF |
 
-![A marked practice answer](docs/practice.png)
+The pictures show invented data.
 
-A job can be pasted, uploaded (PDF, Word, text, `.eml`) or picked from Gmail.
+## How to use it
+
+1. **Add a job.** Paste the text, choose a file (PDF, Word, text, `.eml`) or pick an email from Gmail.
+2. **Check the details.** They are next to the job description, with the source words marked. Correct what is wrong and set the interview date.
+3. **Write questions** for the rounds you expect. Search them, or filter by round, difficulty and how well you knew them.
+
+   ![The question list with one open question](docs/questions.png)
+
+4. **Add your resume** and compare it with the job. One resume is used for all jobs.
+5. **Practise** all questions, one round, or only the weak or unanswered ones. Each answer gets a score, the points you covered and missed, and a model answer.
+
+   ![A marked practice answer](docs/practice.png)
+
+6. **Export** the guide as Markdown or PDF.
+
+The Jobs page shows the days to each interview and the next step for each job. The page has a light and a dark look and works in a narrow window.
 
 ## Set up
 
@@ -87,7 +103,8 @@ Answers can still be wrong. Check anything you plan to say in an interview.
 | `export.py` | Markdown and PDF |
 | `llm.py` | calls to the `claude` command |
 | `store.py`, `tasks.py` | SQLite storage, background work |
-| `api.py`, `cli.py`, `static/` | web server, commands, page |
+| `api.py`, `cli.py` | web server, commands |
+| `static/` | the page: plain HTML, CSS and JavaScript without a build step |
 
 Settings are listed in [env.example](env.example).
 
