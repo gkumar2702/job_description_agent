@@ -1,8 +1,9 @@
 // A small Markdown renderer for answers. It creates nodes and never parses HTML.
 // It knows paragraphs, headings, lists, bold, italic, inline code and fenced code. Everything else stays text.
-import { code, h } from "./dom.js";
+import { code } from "./code.js";
+import { h } from "./dom.js";
 
-const FENCE = /^\s*(`{3,}|~{3,})/;
+const FENCE = /^\s*(`{3,}|~{3,})\s*(\w*)/;
 const ITEM = /^(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(.*)$/;
 const HEADING = /^#{1,6}\s+(.*?)\s*#*$/;
 // Python's 2**3 and SQL's COUNT(*) must stay as they are.
@@ -68,7 +69,7 @@ export function markdown(text) {
         body.push(lines[at].slice(Math.min(indent, Math.max(0, lines[at].search(/\S/)))));
       }
       at += 1;
-      box.append(code(body.join("\n")));
+      box.append(code(body.join("\n"), "Code", fence[2].toLowerCase()));
     } else if (HEADING.test(line)) {
       box.append(h("p", { class: "subhead" }, inline(HEADING.exec(line)[1])));
       at += 1;

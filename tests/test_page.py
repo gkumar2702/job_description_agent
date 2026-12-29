@@ -110,6 +110,8 @@ def test_colours_have_enough_contrast():
 
     colours = {name: pair for name, *pair in re.findall(r"--([\w-]+): light-dark\((#\w{6}), (#\w{6})\)", STYLE)}
     text_on = [(text, back) for text in ("ink", "soft", "accent", "yes", "partly", "no") for back in ("paper", "field", "wash")]
+    text_on += [(text, "code") for text in ("soft", "accent", "yes", "partly")]  # coloured code
+    text_on += [(text, back) for text in ("side-ink", "side-soft") for back in ("side", "side-on")]
     for text, back in [*text_on, ("on-accent", "accent"), ("ink", "marker"), ("ink", "code"), ("paper", "no")]:
         for theme in (0, 1):
             low, high = sorted((luminance(colours[text][theme]), luminance(colours[back][theme])))

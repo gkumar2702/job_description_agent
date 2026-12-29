@@ -1,6 +1,7 @@
 // Settings and the state of the things this app needs.
 import { act, app, button, errorNote, get } from "./app.js";
 import { external, h } from "./dom.js";
+import { icon } from "./icons.js";
 import { inline } from "./markdown.js";
 import { resumeBox } from "./resume.js";
 
@@ -42,26 +43,35 @@ function appearance() {
       // Storage is blocked: the choice lasts until the page is closed.
     }
   };
-  return h("fieldset", { class: "choices" }, h("legend", null, "Colours"),
+  return h("fieldset", { class: "segments" }, h("legend", null, "Colours"),
     [["system", "Same as the system"], ["light", "Light"], ["dark", "Dark"]].map(([value, name]) => h("label", null,
       h("input", { type: "radio", name: "theme", id: `theme-${value}`, checked: now === value, onchange: () => choose(value) }), name)));
 }
 
+/** What the app needs, in short, for the side of every page. */
+export function setupState() {
+  const { claude_found: found, gmail, resume } = app.state;
+  return [["Claude", found, found ? "Ready" : "Not found"], ["Gmail", gmail.signed_in, gmail.signed_in ? "Signed in" : "Not signed in"], ["Resume", resume, resume ? "Added" : "Not added"]];
+}
+
+const state = (good, text) => h("span", { class: `label ${good ? "mark-yes" : "mark-partly"}` }, icon(good ? "yes" : "warning"), text);
+
 export function settingsPage() {
-  const { claude_found: found, model, gmail, version } = app.state;
-  return h("div", { class: "page narrow settings" },
+  const { claude_found: found, model, version } = app.state;
+  const [claude, gmail, resume] = setupState();
+  const section = (name, [, good, text] = [], ...content) => h("section", { class: "card" }, h("div", { class: "head" }, h("h2", null, name), text && state(good, text)), content);
+  return h("div", { class: "page" },
     h("h1", { tabindex: "-1" }, "Settings"),
-    h("section", null, h("h2", null, "Claude"), found
-      ? h("p", null, "The claude command was found. Model: ", h("code", null, model), ".")
-      : h("div", { class: "stack prose" },
-        h("p", { class: "mark-no" }, "The claude command was not found. Without it, the app can't read job descriptions or write questions."),
+    h("div", { class: "columns" }, h("div", { class: "stack" }, section("Claude", claude, found
+      ? h("p", null, "The claude command was found. Model: ", h("code", null, model), ". The calls count towards the usage limit of your Claude plan.")
+      : h("div", { class: "stack" },
+        h("p", null, "The claude command was not found. Without it, the app can't read job descriptions or write questions."),
         h("p", null, "Install ", external("https://claude.com/claude-code", "Claude Code"), ", run ", h("code", null, "claude"),
           " once to sign in, then start this app again."))),
-    h("section", null, h("h2", null, "Gmail"), gmail.signed_in
-      ? h("div", { class: "stack prose" }, h("p", null, "Signed in. The app can only read email."),
+    section("Gmail", gmail, gmail[1]
+      ? h("div", { class: "stack" }, h("p", null, "The app can only read email. It never sends, changes or deletes any."),
         h("p", null, "To sign out, run ", h("code", null, "jd-agent gmail-logout"), " in the terminal."))
-      : gmailSteps()),
-    h("section", null, h("h2", null, "Resume"), resumeBox()),
-    h("section", null, h("h2", null, "Appearance"), appearance()),
+      : gmailSteps())),
+    h("div", { class: "stack" }, section("Resume", resume, resumeBox()), section("Appearance", undefined, appearance()))),
     h("p", { class: "soft" }, `JD Agent ${version}`));
 }

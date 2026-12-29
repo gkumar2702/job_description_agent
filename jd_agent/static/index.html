@@ -11,20 +11,24 @@
 </head>
 <body>
   <a class="skip" href="#main" id="skip">Skip to the content</a>
-  <header class="top">
-    <a class="name" href="#/">JD Agent</a>
-    <nav aria-label="App">
-      <a id="nav-jobs" href="#/">Jobs</a>
-      <a id="nav-settings" href="#/settings">Settings</a>
-    </nav>
-  </header>
-  <div id="messages">
-    <div id="offline" class="message bad" role="alert" hidden></div>
-    <div id="notice" class="message" role="status" hidden></div>
+  <div class="shell" id="shell">
+    <header class="side">
+      <a class="brand" href="#/" id="brand"><img src="/static/icon.svg" alt="" width="28" height="28"><span>JD Agent</span></a>
+      <nav class="app-nav" id="app-nav" aria-label="App"></nav>
+      <nav class="job-nav" id="job-nav" aria-label="This job" hidden></nav>
+      <div class="setup" id="setup"></div>
+    </header>
+    <div class="body">
+      <div id="messages">
+        <div id="offline" class="message bad" role="alert" hidden></div>
+        <div id="notice" class="message" role="status" hidden></div>
+      </div>
+      <main id="main" tabindex="-1">
+        <noscript><p>This page needs JavaScript.</p></noscript>
+      </main>
+    </div>
   </div>
-  <main id="main" tabindex="-1">
-    <noscript><p>This page needs JavaScript.</p></noscript>
-  </main>
+  <svg id="icon" class="unseen" viewBox="0 0 24 24" aria-hidden="true"><path/></svg>
   <div id="live" class="unseen" aria-live="polite"></div>
 </body>
 </html>
