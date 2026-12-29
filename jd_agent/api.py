@@ -23,7 +23,22 @@ from . import __version__, export, extract, practice, questions, reader, researc
 from .config import Settings
 from .gmail import Gmail
 from .llm import LLM, Claude
-from .models import FACTS, ROUNDS, Fact, Job, Mark, Problem, Question, Requirement, Resume, Round, Source, Strict, Task
+from .models import (
+    FACTS,
+    ROUNDS,
+    Fact,
+    Job,
+    Mark,
+    Practice,
+    Problem,
+    Question,
+    Requirement,
+    Resume,
+    Round,
+    Source,
+    Strict,
+    Task,
+)
 from .store import Store
 from .tasks import Progress, Tasks
 
@@ -75,6 +90,10 @@ class MarkBody(Strict):
 
 
 class Answer(Strict):
+    answer: str = Field(max_length=20_000)
+
+
+class Draft(Strict):
     answer: str = Field(max_length=20_000)
 
 
@@ -205,6 +224,21 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
             "research": found.model_dump(mode="json") if found else None,
             "match": match.model_dump(mode="json") if match else None,
             "tasks": [t.model_dump(mode="json") for t in tasks.current(job_id)],
+            "practice": session.model_dump(mode="json") if (session := store.practice(job_id)) else None,
+            "drafts": store.drafts(job_id),
+        }
+
+    def brief(job: Job) -> dict:
+        """What the list of jobs shows: the same shape as `view`, without the long texts."""
+        found, match = store.research(job.id), store.match(job.id)
+        return {
+            "job": job.model_dump(mode="json", include={
+                "id": True, "interview_date": True,
+                "details": {**{name: {"value"} for name in FACTS}, "requirements": {"__all__": {"id"}}}}),
+            "questions": [q.model_dump(mode="json", include={"id", "round", "mark", "requirement_ids", "question"}) for q in store.questions(job.id)],
+            "research": found.model_dump(mode="json", include={"findings": {"__all__": {"kind"}}}) if found else None,
+            "match": match.model_dump(mode="json", include={"matches": {"__all__": {"requirement_id", "status"}}}) if match else None,
+            "tasks": [t.model_dump(mode="json") for t in tasks.current(job.id)],
         }
 
     def read_details(job: Job) -> Task:
@@ -245,7 +279,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
         saved = store.resume()
         return {
             "version": __version__, "rounds": ROUNDS, "model": settings.model,
-            "claude_found": bool(getattr(model, "path", True)),
+            "claude": await model.status(),
             "gmail": mail.status(),
             "resume": {"name": saved.name, "added_at": saved.added_at, "characters": len(saved.text)} if saved else None,
         }
@@ -254,17 +288,15 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
 
     @app.get("/api/jobs")
     async def list_jobs() -> list[dict]:
-        rows, counts = [], store.mark_counts()
+        rows = []
         for job in store.jobs():
-            marks = counts.get(job.id, {})
             details = job.details
             rows.append({
                 "id": job.id, "title": job.title, "created_at": job.created_at, "source": job.source.kind,
                 "company": details.company.value if details else "", "role": details.role.value if details else "",
                 "location": details.location.value if details else "",
                 "interview_date": job.interview_date.isoformat() if job.interview_date else None,
-                "questions": sum(marks.values()), "yes": marks.get("yes", 0), "partly": marks.get("partly", 0), "no": marks.get("no", 0),
-                "running": sorted(tasks.running(job.id)),
+                "view": brief(job),
             })
         return rows
 
@@ -395,6 +427,18 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
         get_question(question_id)  # it can be deleted while Claude reads the answer
         store.add_attempt(attempt)
         return {"attempt": attempt.model_dump(mode="json"), **view(job_id)}
+
+    # Kept without an answer: the page saves these while the user works.
+
+    @app.put("/api/questions/{question_id}/draft", status_code=204)
+    async def save_draft(question_id: str, body: Draft) -> None:
+        get_question(question_id)
+        store.save_draft(question_id, body.answer)
+
+    @app.put("/api/jobs/{job_id}/practice", status_code=204)
+    async def save_practice(job_id: str, body: Practice) -> None:
+        get_job(job_id)
+        store.save_extra(job_id, body)
 
     # Resume and Gmail
 

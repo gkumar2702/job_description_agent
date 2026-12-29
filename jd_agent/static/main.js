@@ -235,29 +235,14 @@ let timer;
 function schedule() {
   clearTimeout(timer);
   const { page } = app.route;
-  const works = page === "job" ? ready() && app.view.tasks.some((t) => t.state === "running") : page === "jobs" && app.jobs?.some((j) => j.running.length);
-  if (works && !document.hidden) timer = setTimeout(poll, POLL_MS, false);
+  const works = page === "job" ? ready() && app.view.tasks.some((t) => t.state === "running") : page === "jobs" && app.jobs?.some((j) => j.view.tasks.some((t) => t.state === "running"));
+  if (works && !document.hidden) timer = setTimeout(poll, POLL_MS);
 }
 
-/** The list, with the whole of each job for its figures. Only jobs that changed or work are read again, unless `all` is set. */
-async function getJobs(all) {
-  const rows = await get("/api/jobs");
-  const before = new Map((all ? [] : app.jobs ?? []).map((job) => [job.id, job]));
-  const views = await Promise.all(rows.map((row) => {
-    const { view, ...old } = before.get(row.id) ?? {};
-    if (view && !row.running.length && JSON.stringify(old) === JSON.stringify(row)) return view;
-    return get(`/api/jobs/${row.id}`).catch((error) => {
-      if (error.status === 404) return null; // deleted meanwhile
-      throw error;
-    });
-  }));
-  return rows.map((row, n) => ({ ...row, view: views[n] })).filter((job) => job.view);
-}
-
-async function poll(all = false) {
+async function poll() {
   const [asked, count] = [app.route, changeCount()];
   try {
-    const data = await (asked.page === "job" ? get(`/api/jobs/${asked.id}`) : getJobs(all));
+    const data = await (get(asked.page === "job" ? `/api/jobs/${asked.id}` : "/api/jobs"));
     const current = asked.page === app.route.page && asked.id === app.route.id && count === changeCount();
     if (current && asked.page === "job") app.setView(data);
     else if (current && JSON.stringify(data) !== JSON.stringify(app.jobs)) {
@@ -292,7 +277,7 @@ app.catchUp = async () => {
     if (error instanceof ApiError) return;
     throw error;
   }
-  if (route === app.route && (route.page === "job" || route.page === "jobs")) await poll(true);
+  if (route === app.route && (route.page === "job" || route.page === "jobs")) await poll();
 };
 
 setInterval(() => {
@@ -333,7 +318,7 @@ async function load() {
   failure = "";
   try {
     const [state, data] = await Promise.all([get("/api/state"),
-      route.page === "job" ? get(`/api/jobs/${route.id}`) : route.page === "jobs" ? getJobs(true) : null]);
+      route.page === "job" ? get(`/api/jobs/${route.id}`) : route.page === "jobs" ? get("/api/jobs") : null]);
     if (route !== app.route) return;
     app.state = state;
     if (route.page === "job") app.view = data;

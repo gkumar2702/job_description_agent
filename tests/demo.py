@@ -317,11 +317,13 @@ async def fake_match(job, saved, llm, progress) -> ResumeMatch:
 
 
 class NoClaude:
-    path = None
+    async def status(self) -> str:
+        return "missing"
 
 
 class FakeClaude:
-    path = "claude"
+    async def status(self) -> str:
+        return "ready"
 
 
 class FakeGmail:

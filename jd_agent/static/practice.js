@@ -1,5 +1,5 @@
 // Practice: one question at a time, marked by Claude.
-import { act, actionTime, app, busy, button, changeJob, errorNote, fold, isOpen, jobLink, markIcon, markLabel, MARKS, roundName, session, setOpen } from "./app.js";
+import { act, actionTime, app, busy, button, changeJob, errorNote, fold, isOpen, jobLink, keep, markIcon, markLabel, MARKS, roundName, sendKept, session, setOpen } from "./app.js";
 import { day, h, plural } from "./dom.js";
 import { icon } from "./icons.js";
 import { inline, markdown } from "./markdown.js";
@@ -10,8 +10,16 @@ import { answerPart, covers, earlier, given, outcome, questionHead, setup } from
 // `shown` the attempt whose result is on the page for each question.
 const EMPTY = { round: "", which: "", queue: [], at: "", shown: {} };
 const key = () => `practice-${app.view.job.id}`;
-const load = () => ({ ...EMPTY, ...session.get(key()) });
-const save = (run) => session.set(key(), run);
+const load = () => ({ ...EMPTY, ...(session.get(key()) ?? app.view.practice) });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function save(run, id = app.view.job.id) {
+  if (same(session.get(`practice-${id}`), run)) return;
+  session.set(`practice-${id}`, run);
+  keep(`/api/jobs/${id}/practice`, run);
+  sendKept();
+}
+/** The answer that was begun for a question. */
+const draftOf = (q) => session.get(`draft-answer-${q.id}`) ?? app.view.drafts[q.id] ?? "";
 const exists = (id) => app.view.questions.some((q) => q.id === id);
 
 const WHICH = { "": ["All questions", () => true], weak: ["Weak ones", (q) => q.mark === "no" || q.mark === "partly"], new: ["Not answered", (q) => !q.mark] };
@@ -130,13 +138,14 @@ function codeKeys(e) {
 
 function submit(q) {
   const draft = `draft-answer-${q.id}`;
-  const answer = session.get(draft, "");
-  const place = key(); // another job can be open when the answer is marked
+  const answer = draftOf(q);
+  const job = app.view.job.id; // another one can be open when the answer is marked
   act(`grade-${q.id}`, async () => {
+    await sendKept(); // a draft that arrives after the answer would come back
     const { attempt } = await changeJob("POST", `/api/questions/${q.id}/answer`, { answer });
     session.remove(draft);
-    const run = session.get(place);
-    if (run) session.set(place, { ...run, shown: { ...run.shown, [q.id]: attempt.id } });
+    const run = session.get(`practice-${job}`);
+    if (run) save({ ...run, shown: { ...run.shown, [q.id]: attempt.id } }, job);
     return () => {
       if (app.route.question !== q.id) return;
       const heading = document.getElementById("result");
@@ -150,7 +159,7 @@ function answerForm(q) {
   const marking = busy(`grade-${q.id}`);
   const draft = `draft-answer-${q.id}`;
   const isCode = Boolean(q.language);
-  const send = h("button", { class: "button main", id: "submit", "aria-disabled": marking || !session.get(draft, "").trim() ? "true" : null },
+  const send = h("button", { class: "button main", id: "submit", "aria-disabled": marking || !draftOf(q).trim() ? "true" : null },
     marking ? "Marking" : "Submit answer");
   return h("form", {
     class: "card",
@@ -162,9 +171,10 @@ function answerForm(q) {
   h("h2", null, h("label", { for: "answer" }, "Your answer")),
   h("textarea", {
     id: "answer", rows: isCode ? "12" : "8", maxlength: "20000", class: isCode ? "code" : null, readonly: marking,
-    spellcheck: isCode ? "false" : null, autocapitalize: isCode ? "off" : null, "aria-describedby": "answer-help", value: session.get(draft, ""),
+    spellcheck: isCode ? "false" : null, autocapitalize: isCode ? "off" : null, "aria-describedby": "answer-help", value: draftOf(q),
     oninput: (e) => {
       session.set(draft, e.target.value);
+      keep(`/api/questions/${q.id}/draft`, { answer: e.target.value });
       if (e.target.value.trim()) send.removeAttribute("aria-disabled");
       else send.setAttribute("aria-disabled", "true");
     },
