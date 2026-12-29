@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>JD Agent</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <script src="/static/theme.js"></script>
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main" id="skip">Skip to the content</a>
+  <header class="top">
+    <a class="name" href="#/">JD Agent</a>
+    <nav aria-label="App">
+      <a id="nav-jobs" href="#/">Jobs</a>
+      <a id="nav-settings" href="#/settings">Settings</a>
+    </nav>
+  </header>
+  <div id="messages">
+    <div id="offline" class="message bad" role="alert" hidden></div>
+    <div id="notice" class="message" role="status" hidden></div>
+  </div>
+  <main id="main" tabindex="-1">
+    <noscript><p>This page needs JavaScript.</p></noscript>
+  </main>
+  <div id="live" class="unseen" aria-live="polite"></div>
+</body>
+</html>
