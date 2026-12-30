@@ -1,0 +1,62 @@
+"""Runs the code of a practice answer and compares its result with the model answer."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+
+from .code_check import Result, run_code
+from .models import Question, Run
+
+FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.M | re.S)
+NOT_CODE = re.compile(r"syntax error|SyntaxError|IndentationError|incomplete input|unrecognized token|has no SELECT", re.I)
+
+
+async def try_code(question: Question, answer: str) -> Run:
+    """The whole answer is the code, or only the parts between ``` lines when there are any."""
+    code = "\n".join(FENCE.findall(answer)) or answer
+    if question.language == "sql":
+        return await _sql(question, code)
+    result = await run_code(question.language, question.setup, code, question.check)
+    run = Run(state=result.state, output=result.output, error=result.error)
+    if question.check and question.tested == "tested":
+        if result.state == "passed":
+            run.verdict, run.note = "right", "Your code passed all checks of the model answer."
+        elif result.part == "check":
+            run.verdict, run.note = "wrong", "Your code ran, but it did not pass a check of the model answer."
+    return run
+
+
+def is_explanation(run: Run) -> bool:
+    """Whether the answer was probably not meant as code, for example when it describes the steps."""
+    return run.state == "not_run" or (run.state == "failed" and NOT_CODE.search(run.error) is not None)
+
+
+async def _sql(question: Question, code: str) -> Run:
+    model = question.code if question.tested == "tested" else ""
+    mine, right = await asyncio.gather(run_code("sql", question.setup, code), run_code("sql", question.setup, model))
+    run = Run(state=mine.state, output=mine.output, error=mine.error)
+    if mine.rows is not None and right.rows is not None:
+        run.verdict, run.note = _compare(mine, right)
+    return run
+
+
+def _compare(mine: Result, right: Result) -> tuple[str, str]:
+    """Column names don't count, because the question rarely fixes them."""
+    a, b = ([tuple(_value(v) for v in row) for row in result.rows] for result in (mine, right))
+    if a == b:
+        return "right", "Your result is the same as that of the model answer."
+    if sorted(a, key=repr) == sorted(b, key=repr):
+        return "order", "Your rows are the same as those of the model answer, but in another order."
+    shapes = [f"{_count(len(rows), 'row')} and {_count(len(rows[0]) if rows else 0, 'column')}" for rows in (a, b)]
+    if shapes[0] != shapes[1]:
+        return "wrong", f"Your result has {shapes[0]}. The model answer has {shapes[1]}."
+    return "wrong", "Your result has the same size as that of the model answer, but other values."
+
+
+def _value(value: object) -> object:
+    return round(float(value), 6) if isinstance(value, int | float) else value
+
+
+def _count(number: int, word: str) -> str:
+    return f"{number} {word}{'' if number == 1 else 's'}"

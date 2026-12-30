@@ -122,10 +122,11 @@ Questions with code (most questions in the rounds sql and python)
   (WITH is fine) that returns at least one row. Only use what SQLite has: strftime(), date() and julianday() for dates,
   no DATE_TRUNC, INTERVAL, QUALIFY, ILIKE or ::casts. Multiply by 1.0 before you divide integers. Dates are ISO text.
   Select only grouped or aggregated columns with GROUP BY. Mention in the question that the SQL is for SQLite.
-- Python: 3.12 with the standard library only, no pandas or numpy, no files, no network. `setup` has the example data and
-  must run on its own. `code` defines the function that the question asks for. `check` has 3 or more asserts with values
+- Python: 3.12, no files, no network. Use the standard library, or pandas 3 and numpy 2 when the topic is about working with
+  tables or arrays (common for data roles). Nothing else is installed. Import what is used in `setup`. In pandas 3 changes to a
+  selection never reach the original table, and month ends are "ME". `setup` has the example data and must run on its own. `code` defines the function that the question asks for. `check` has 3 or more asserts with values
   you worked out by hand, including an edge case, and ends with print() of the result for the example data.
-  If pandas is the natural tool, show it in `answer`, but the code that runs uses the standard library.
+  Compare tables in asserts through plain values, for example with to_dict("records") or tolist(), and round decimals.
 - Questions in other rounds have no code: leave language, setup, code and check empty. A formula or a short pandas snippet
   can be part of the answer text.
 

@@ -27,7 +27,7 @@ The pictures show invented data.
    ![The question list with one open question](docs/questions.png)
 
 4. **Add your resume** and compare it with the job. One resume is used for all jobs.
-5. **Practise** all questions, one round, or only the weak or unanswered ones. Each answer gets a score, the points you covered and missed, and a model answer.
+5. **Practise** all questions, one round, or only the weak or unanswered ones. For SQL and Python, **Run** runs your code on the given data and compares the result with the model answer before you submit. Each answer gets a score, the points you covered and missed, and a model answer.
 
    ![A marked practice answer](docs/practice.png)
 
@@ -64,7 +64,7 @@ While the Google project is in testing mode, Google ends the sign-in after 7 day
 ## How answers are checked
 
 - **Details:** code looks up every quote in the job description. A detail without a real quote is left out.
-- **Code:** SQL answers run in an in-memory SQLite database. Python answers run in the macOS sandbox without network or access to your files. They are labelled "tested", or "not tested" with the reason. An answer that fails is corrected once, then dropped.
+- **Code:** SQL answers run in an in-memory SQLite database. Python answers run in the macOS sandbox without network or access to your files. They are labelled "tested", or "not tested" with the reason. An answer that fails is corrected once, then dropped. Your own code in practice runs the same way, and Claude gets the real result when it marks your answer.
 - **Questions:** a second Claude call reads every question and rejects wrong, vague or unanswerable ones.
 - **Company research:** only links that the search really returned are kept.
 - **Failures:** if Claude can't answer, the page says why. There are no built-in replacement questions.
@@ -81,7 +81,7 @@ Answers can still be wrong. Check anything you plan to say in an interview.
 ## Limits
 
 - Scanned PDFs without text can't be read.
-- Python answers use the standard library. Answers that need pandas or numpy are not run.
+- Python code can use the standard library, pandas and numpy. Code that needs other packages is not run.
 - SQL answers use SQLite, which differs from other databases, mainly in date functions.
 - 30 questions take about 3 minutes.
 
@@ -99,6 +99,7 @@ Answers can still be wrong. Check anything you plan to say in an interview.
 | `reader.py`, `gmail.py` | files and emails to plain text |
 | `extract.py` | text to checked details |
 | `questions.py`, `code_check.py` | questions, second check, running code |
+| `try_code.py` | running and comparing the user's code |
 | `practice.py`, `resume.py`, `research.py` | marking, resume match, company research |
 | `export.py` | Markdown and PDF |
 | `llm.py` | calls to the `claude` command |

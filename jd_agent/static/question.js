@@ -45,10 +45,21 @@ export function answerPart(q) {
 const group = (title, items, kind, sign = kind) => items.length > 0 && h("section", { class: "points" }, h("h4", null, title),
   h("ul", null, items.map((p) => h("li", null, icon(sign, `mark-${kind}`), h("span", null, inline(p))))));
 
+const VERDICTS = { right: ["yes", "Correct for the given data"], order: ["partly", "Right rows, other order"], wrong: ["no", "Different result"] };
+
+/** What happened when the user's code was run. */
+export function runResult(run) {
+  const [kind, title] = VERDICTS[run.verdict] ?? { passed: ["yes", "It ran"], failed: ["no", "It did not run to the end"], not_run: ["partly", "It could not be run"] }[run.state];
+  return h("div", { class: "run" }, h("p", { class: `label mark-${kind}` }, icon(kind), title),
+    run.note && h("p", null, run.note), run.error && h("p", { class: "run-error" }, run.error),
+    run.output ? code(run.output, "Your output") : run.state === "passed" && h("p", { class: "soft" }, "It printed nothing."));
+}
+
 export function outcome(attempt) {
   return h("div", { class: "outcome" },
     h("p", { class: "score" }, h("strong", null, attempt.score), h("span", { class: "soft" }, " of 100"), markLabel(attempt.mark)),
     attempt.feedback && markdown(attempt.feedback),
+    attempt.run && runResult(attempt.run),
     group("You covered", attempt.covered, "yes"), group("Missing", attempt.missing, "partly", "none"), group("Mistakes", attempt.mistakes, "no"));
 }
 

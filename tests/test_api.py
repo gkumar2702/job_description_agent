@@ -33,8 +33,8 @@ def client(settings, job, question, monkeypatch):
     async def write(job, rounds, count, llm, progress, existing=(), research=None):
         return [question.model_copy(update={"id": f"q{len(existing) + n}{time.monotonic_ns()}"}) for n in range(2)]
 
-    async def grade(question, answer, llm):
-        return Attempt(question_id=question.id, answer=answer, mark="partly", score=50)
+    async def grade(question, answer, llm, run=None):
+        return Attempt(question_id=question.id, answer=answer, mark="partly", score=50, run=run)
 
     async def match(job, resume, llm, progress):
         return ResumeMatch(matches=[Match(requirement_id="R1", status="shown")])
@@ -252,3 +252,13 @@ def test_a_practice_session_is_kept(client, job_id, question_id):
 
 def test_the_page_learns_whether_claude_is_signed_in(client):
     assert client.get("/api/state").json()["claude"] == "ready"
+
+
+def test_code_can_be_run_before_and_with_the_answer(client, job_id, question_id):
+    path, right = f"/api/questions/{question_id}", "SELECT c, a FROM p ORDER BY d DESC LIMIT 1"
+    assert client.post(f"{path}/run", json={"answer": right}).json()["verdict"] == "right"
+    assert client.get(f"/api/jobs/{job_id}").json()["attempts"] == []
+    assert client.post(f"{path}/run", json={"answer": " "}).status_code == 409
+    assert client.post("/api/questions/nothing/run", json={"answer": right}).status_code == 404
+    assert client.post(f"{path}/answer", json={"answer": right}).json()["attempt"]["run"]["verdict"] == "right"
+    assert client.post(f"{path}/answer", json={"answer": "I would rank the rows per customer."}).json()["attempt"]["run"] is None
