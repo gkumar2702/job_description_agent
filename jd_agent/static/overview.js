@@ -1,9 +1,10 @@
 // The first screen of a job: what is known, what is done, what is weak and what to do next.
 import { app, button, busy, errorNote, jobLink, markIcon, MARKS, roundName, running, setOpen } from "./app.js";
 import { searchCompany } from "./company.js";
-import { interview, original, readDetails } from "./details.js";
+import { original, readDetails } from "./details.js";
 import { h, plural } from "./dom.js";
 import { icon } from "./icons.js";
+import { interviewsCard, messagesCard, nextInterview, resultButtons, sameJob } from "./interviews.js";
 import { inline } from "./markdown.js";
 import { startPractice, unfinished } from "./practice.js";
 import { bar, countdown, figures, inOrder, NEEDS, nextStep, PARTS, parts, stateIcon, tally } from "./progress.js";
@@ -13,20 +14,24 @@ import { compareResume, statusLabel } from "./resume.js";
 const RUN = {
   details: ["read-again", readDetails], research: ["research", searchCompany], resume: ["compare", compareResume],
   practice: ["start", () => startPractice()], weak: ["start", () => startPractice({ which: "weak" })], new: ["start", () => startPractice({ which: "new" })],
-  todo: ["start", () => startPractice({ which: "todo" })],
+  todo: ["start", (step) => startPractice({ which: "todo", round: step.round })],
 };
 const LABELS = { details: "Read the details", research: "Search the company", resume: "Compare now", practice: "Start practice", weak: "Start", new: "Start", todo: "Start" };
 
 function next() {
   const step = nextStep(app.view);
   const open = step.part === "practice" && unfinished();
+  if (step.result) {
+    return h("section", { class: "card next", "aria-labelledby": "next-title" },
+      h("div", { class: "grow" }, h("p", { class: "caption" }, "Next step"), h("h2", { id: "next-title" }, step.title), h("p", null, step.why)), h("div", null, resultButtons(step.result, "-next")));
+  }
   const { title, why, label, part, run } = open ? { ...step, title: "Continue your practice", why: `You are at question ${open.number} of ${open.total}.` } : step;
   const [action, does] = RUN[run] ?? [];
   const working = !run && !label && running(part === "company" ? "research" : part);
   return h("section", { class: "card next", "aria-labelledby": "next-title" },
     h("div", { class: "grow" }, h("p", { class: "caption" }, working ? "In progress" : "Next step"), h("h2", { id: "next-title" }, title), h("p", null, why), action && errorNote(action)),
     open ? h("a", { class: "button main", id: "next-step", href: `${jobLink("practice")}/${open.id}` }, "Continue", icon("next"))
-      : run ? button([LABELS[run], icon("next")], { id: "next-step", action, kind: "main", wait: "Starting", does })
+      : run ? button([LABELS[run], icon("next")], { id: "next-step", action, kind: "main", wait: "Starting", does: () => does(step) })
         : !working && h("a", { class: "button main", id: "next-step", href: jobLink(part) }, label ?? `Open ${PARTS[part][0].toLowerCase()}`, icon("next")));
 }
 
@@ -44,11 +49,12 @@ function rounds() {
   const shown = Object.keys(app.state.rounds).filter((r) => job.details.rounds.includes(r) || questions.some((q) => q.round === r));
   if (!shown.length) return null;
   const all = tally(questions);
+  const coming = nextInterview(job)?.round;
   return h("section", { class: "card" }, h("h2", null, "Readiness by interview round"),
     questions.length > 0 && figures(all),
     h("ul", { class: "plain lines" }, shown.map((r) => {
       const counts = tally(questions.filter((q) => q.round === r));
-      return h("li", { class: "round-row" }, h("span", { class: "name" }, roundName(r)),
+      return h("li", { class: "round-row" }, h("span", { class: "name" }, roundName(r), r === coming && h("span", { class: "tag strong" }, "Next")),
         counts.all ? [bar(counts), h("span", { class: "soft figure" }, `${counts.yes} of ${counts.all} known`),
           button("Practise", { id: `round-${r}`, action: "start", kind: "small", "aria-label": `Practise ${roundName(r)}`, does: () => startPractice({ round: r }) })]
           : [h("span", { class: "soft grow" }, "Suggested for this job, no questions yet"),
@@ -99,19 +105,19 @@ export function overviewTab() {
   const { details } = job;
   const reading = running("details") || busy("read-again");
   const heading = h("h1", { tabindex: "-1" }, details?.role.value || title);
-  const date = h("section", { class: "card date" }, h("dl", null, interview()));
   if (!details) {
-    return [h("div", { class: "hero" }, h("div", { class: "grow" }, heading), countdown(job.interview_date)), !reading && next(), cards(),
-      h("div", { class: "columns wide-first" }, original(), date)];
+    return [h("div", { class: "hero" }, h("div", { class: "grow" }, heading), countdown(job)), sameJob(), !reading && next(), cards(),
+      h("div", { class: "columns wide-first" }, original(), h("div", { class: "stack" }, interviewsCard(), messagesCard()))];
   }
   const facts = Object.entries(FACTS).filter(([name]) => details[name].value);
   const missing = Object.keys(FACTS).filter((name) => !details[name].value);
   return [
     h("div", { class: "hero" }, h("div", { class: "grow" }, heading,
       h("ul", { class: "plain keys" }, facts.map(([name, sign]) => h("li", null, icon(sign), h("span", { class: "unseen" }, `${NAMES[name]}: `), details[name].value)),
-        missing.length > 0 && h("li", { class: "soft" }, `Not stated: ${missing.map((name) => NAMES[name].toLowerCase()).join(", ")}`))), countdown(job.interview_date)),
+        missing.length > 0 && h("li", { class: "soft" }, `Not stated: ${missing.map((name) => NAMES[name].toLowerCase()).join(", ")}`))), countdown(job)),
+    sameJob(),
     details.warnings.length > 0 && h("div", { class: "note" }, h("p", null, h("strong", null, "Check the details. "), details.warnings.join(" "), " ", h("a", { id: "to-warnings", href: jobLink("details") }, "Open the details"))),
     next(), cards(),
-    h("div", { class: "columns wide-first" }, h("div", { class: "stack" }, rounds(), requirements()), h("div", { class: "stack" }, date, weak())),
+    h("div", { class: "columns wide-first" }, h("div", { class: "stack" }, rounds(), requirements()), h("div", { class: "stack" }, interviewsCard(), weak(), messagesCard())),
   ];
 }

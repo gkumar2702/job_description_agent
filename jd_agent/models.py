@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 
 def now() -> str:
@@ -79,14 +79,83 @@ class Details(BaseModel):
     warnings: list[str] = Field(default_factory=list)  # shown above the details
 
 
+class Interview(BaseModel):
+    """One round of a job."""
+
+    id: str = Field(default_factory=new_id)
+    round: Round | Literal[""] = ""  # empty while it is not known
+    on: date | None = None
+    time: str = ""  # HH:MM
+    result: Literal["", "waiting", "passed", "rejected"] = ""  # empty while it is planned, or not entered yet
+    notes: str = ""
+
+
+class Suggestion(BaseModel):
+    """An interview that a message mentions. The user decides whether to take it."""
+
+    round: Round | Literal[""] = ""
+    on: date | None = None
+    time: str = ""
+    zone: str = ""  # as the text states it
+    quote: str = ""
+
+
+class Message(BaseModel):
+    """A later email or text about a job."""
+
+    id: str = Field(default_factory=new_id)
+    added_at: str = Field(default_factory=now)
+    source: Source
+    found: list[Suggestion] = Field(default_factory=list)
+
+
 class Job(BaseModel):
     id: str = Field(default_factory=new_id)
     created_at: str = Field(default_factory=now)
     source: Source
     details: Details | None = None
-    interview_date: date | None = None
+    interviews: list[Interview] = Field(default_factory=list)  # see `sort_interviews`
+    messages: list[Message] = Field(default_factory=list)
+    separate: bool = False  # the user said that it is not the same as another job of this company
     last_requirement: int = 0  # the highest number ever used in a requirement id, so that no id is used twice
     requirements_version: int = 0  # goes up with every change, so that an old browser tab can't undo a newer edit
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_date(cls, data: Any) -> Any:
+        """Before there were rounds, a job had only one date."""
+        if isinstance(data, dict) and "interviews" not in data and data.get("interview_date"):
+            return {**data, "interviews": [{"on": data["interview_date"]}]}
+        return data
+
+    @computed_field
+    @property
+    def closed(self) -> bool:
+        return any(i.result == "rejected" for i in self.interviews)
+
+    @computed_field
+    @property
+    def next_interview(self) -> str:
+        """The id of the round to prepare for: the nearest date from today, then the last one without a result, then one without a date."""
+        planned = [] if self.closed else [i for i in self.interviews if not i.result]
+        today = date.today()
+        ahead = [i for i in planned if i.on and i.on >= today]
+        past = [i for i in planned if i.on and i.on < today]
+        found = min(ahead, key=_when) if ahead else max(past, key=_when) if past else planned[0] if planned else None
+        return found.id if found else ""
+
+    @computed_field
+    @property
+    def interview_date(self) -> date | None:
+        return next((i.on for i in self.interviews if i.id == self.next_interview), None)
+
+    def add_interview(self, **fields: Any) -> None:
+        self.interviews.append(Interview(**fields))
+        self.sort_interviews()
+
+    def sort_interviews(self) -> None:
+        """By date. Rounds without a date stay in their order, at the end."""
+        self.interviews.sort(key=_when)
 
     @property
     def title(self) -> str:
@@ -96,12 +165,17 @@ class Job(BaseModel):
         return " at ".join(part for part in (role, company) if part) or self.source.title or "Untitled job"
 
 
+def _when(interview: Interview) -> tuple[date, str]:
+    return interview.on or date.max, interview.time
+
+
 class Question(BaseModel):
     id: str = Field(default_factory=new_id)
     round: Round
     topic: str
     difficulty: Literal["easy", "medium", "hard"]
     question: str
+    asked: str = ""  # the user's own words, for a question that was really asked. It has no answer until Claude wrote one
     setup: str = ""  # SQL: CREATE TABLE and INSERT statements. Python: given data or function signature
     language: Literal["", "sql", "python"] = ""
     hint: str = ""
@@ -199,7 +273,7 @@ class Task(BaseModel):
 
     id: str = Field(default_factory=new_id)
     job_id: str
-    kind: Literal["details", "questions", "research", "resume"]
+    kind: Literal["details", "questions", "research", "resume", "message"]
     state: Literal["running", "done", "failed", "cancelled"] = "running"
     message: str = ""  # the current step, why it failed, or a remark on the result
     done: int = 0

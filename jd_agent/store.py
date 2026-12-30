@@ -137,12 +137,18 @@ class Store:
         return job_id, Question.model_validate_json(data).model_copy(update={"mark": mark})
 
     def add_questions(self, job_id: str, questions: list[Question], replace: bool = False) -> None:
-        start = 0 if replace else self._all("SELECT COALESCE(MAX(position) + 1, 0) FROM questions WHERE job_id = ?", job_id)[0][0]
-        statements: list[tuple[str, tuple]] = [("DELETE FROM questions WHERE job_id = ?", (job_id,))] if replace else []
+        """`replace` deletes the others, except the ones that the user was really asked."""
+        start = self._all("SELECT COALESCE(MAX(position) + 1, 0) FROM questions WHERE job_id = ?", job_id)[0][0]
+        statements: list[tuple[str, tuple]] = [
+            ("DELETE FROM questions WHERE job_id = ? AND COALESCE(json_extract(data, '$.asked'), '') = ''", (job_id,))] if replace else []
         statements += [("INSERT INTO questions (id, job_id, position, mark, data) VALUES (?, ?, ?, ?, ?)",
                         (q.id, job_id, start + n, q.mark, q.model_dump_json(exclude={"mark"})))
                        for n, q in enumerate(questions)]
         self._write(statements)
+
+    def answer_question(self, question: Question) -> None:
+        """Replace the text of a question. Its mark and practice answers stay."""
+        self._write([("UPDATE questions SET data = ? WHERE id = ?", (question.model_dump_json(exclude={"mark"}), question.id))])
 
     def delete_question(self, question_id: str) -> bool:
         return self._write([("DELETE FROM questions WHERE id = ?", (question_id,))]) > 0

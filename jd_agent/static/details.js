@@ -1,7 +1,8 @@
 // The facts, requirements and original text of a job.
 import { act, app, busy, button, changeJob, clearError, confirmDialog, errorNote, get, jobPath, running, session } from "./app.js";
-import { day, daysText, h } from "./dom.js";
+import { h } from "./dom.js";
 import { icon } from "./icons.js";
+import { interviewsCard, messagesCard } from "./interviews.js";
 import { NEEDS } from "./progress.js";
 
 const FACTS = { company: "Company", role: "Role", location: "Location", work_mode: "Work mode", experience: "Experience", salary: "Salary" };
@@ -54,15 +55,6 @@ function fact(name, label) {
       by !== "you" && quote && h("p", { class: "from" }, h("span", { class: "unseen" }, "From the text: "), h("q", null, quote)),
     ],
     save: (text) => changeJob("PATCH", jobPath(), { facts: { [name]: text } }),
-  });
-}
-
-export function interview() {
-  const date = app.view.job.interview_date;
-  return line({
-    name: "interview", label: "Interview date", value: date ?? "", type: "date",
-    shown: date ? h("p", { class: "value" }, `${day(date)}, ${daysText(date)}`) : h("p", { class: "soft" }, "Not set"),
-    save: (text) => changeJob("PATCH", jobPath(), { interview_date: text || null }),
   });
 }
 
@@ -188,7 +180,7 @@ export function detailsTab() {
         h("div", { class: "stack" },
           h("section", { class: "card" }, running("details") ? h("p", null, "Claude is reading the job description. The details appear here.")
             : [h("h2", null, "The details have not been read"), h("p", null, "Claude looks for the company, role, location, work mode, experience, salary and requirements."), h("div", null, again("Read the details", "main"))]),
-          h("section", { class: "card" }, h("dl", { class: "facts" }, interview()))),
+          interviewsCard(), messagesCard()),
         original())];
   }
   return [
@@ -197,11 +189,12 @@ export function detailsTab() {
       h("ul", { class: "bullets" }, job.details.warnings.map((w) => h("li", null, w)))),
     h("div", { class: "columns" },
       h("div", { class: "stack" },
-        h("section", { class: "card" }, h("h2", null, "Facts"), h("dl", { class: "facts" }, interview(), Object.entries(FACTS).map(([name, label]) => fact(name, label)))),
+        h("section", { class: "card" }, h("h2", null, "Facts"), h("dl", { class: "facts" }, Object.entries(FACTS).map(([name, label]) => fact(name, label)))),
+        interviewsCard(),
         requirements(),
         questions.length
           ? h("p", { class: "soft" }, "The details can't be read again, because the questions refer to them. You can edit each one.")
           : idle && h("div", { class: "row" }, again("Read the details again", ""))),
-      original()),
+      h("div", { class: "stack" }, original(), messagesCard())),
   ];
 }

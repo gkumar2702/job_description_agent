@@ -24,7 +24,7 @@ export class ApiError extends Error {
   }
 }
 
-const FIELDS = { rounds: "Rounds", count: "Number", interview_date: "Interview date", text: "Text", answer: "Answer", title: "Title", file: "File" };
+const FIELDS = { rounds: "Rounds", count: "Number", on: "Date", time: "Time", notes: "Notes", questions: "Questions", text: "Text", answer: "Answer", title: "Title", file: "File" };
 
 function reason(detail, status) {
   if (typeof detail === "string") return detail;

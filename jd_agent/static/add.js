@@ -15,12 +15,25 @@ async function addJob(work) {
     if (app.route !== from) app.notify(`The job was not added. ${error.message}`, "#/add", "Add a job");
     throw error;
   }
+  into = "";
   const link = `#/jobs/${view.job.id}`;
   if (app.route === from) app.goTo(link);
   else {
     app.notify(`“${view.title}” was added.`, link, "Open it");
     app.catchUp();
   }
+}
+
+/** The job that a text is added to. Empty for a new job. */
+let into = "";
+const target = () => (into && app.jobs?.some((job) => job.id === into) ? `?into=${into}` : "");
+
+function about() {
+  const jobs = (app.jobs ?? []).filter((job) => !job.view.job.closed);
+  return jobs.length > 0 && h("div", null, h("label", { for: "add-into" }, "This text is about"),
+    h("select", { id: "add-into", value: target() && into, onchange: (e) => { into = e.target.value; app.refresh(); } },
+      h("option", { value: "" }, "A new job"), jobs.map((job) => h("option", { value: job.id }, job.title))),
+    target() && h("p", { class: "soft" }, "It is kept with that job, and Claude looks for an interview date in it."));
 }
 
 function paste() {
@@ -36,7 +49,7 @@ function paste() {
       act("add-text", async () => {
         const sent = { text: draft.text, title: draft.title };
         await addJob(async () => {
-          const view = await change("POST", "/api/jobs/text", sent);
+          const view = await change("POST", `/api/jobs/text${target()}`, sent);
           if (session.get("draft-add")?.text === sent.text) session.remove("draft-add"); // a text begun meanwhile stays
           return view;
         });
@@ -75,7 +88,7 @@ function mailList() {
       id: `mail-${m.id}`, action: "mail-add", wait: "Adding", "aria-label": `Add ${m.subject}`,
       does: () => act("mail-add", async () => {
         try {
-          await addJob(() => change("POST", "/api/jobs/gmail", { id: m.id }));
+          await addJob(() => change("POST", `/api/jobs/gmail${target()}`, { id: m.id }));
         } catch (error) {
           setError(`mail-${m.id}`, error.message);
         }
@@ -119,10 +132,11 @@ export function addPage() {
       h("section", { class: "card", "aria-label": "Job description" },
         h("nav", { class: "segments", "aria-label": "Where the job description is" }, Object.entries(WAYS).map(([key, [name, sign]]) =>
           h("a", { id: `way-${key}`, href: `#/add/${key}`, "aria-current": key === way ? "page" : null }, icon(sign), name))),
+        about(),
         way === "paste" && paste(),
         way === "file" && filePicker({
           id: "add-file", label: "PDF, Word (.docx), text or email (.eml) file", types: ".pdf,.docx,.txt,.md,.eml",
-          send: (body) => addJob(() => change("POST", "/api/jobs/file", body)),
+          send: (body) => addJob(() => change("POST", `/api/jobs/file${target()}`, body)),
         }),
         way === "gmail" && fromGmail()),
       h("section", { class: "card" }, h("h2", null, "What happens next"), h("ol", { class: "numbered" }, AFTER.map((text) => h("li", null, text))),

@@ -27,7 +27,7 @@ def outside_code(markdown: str) -> str:
 
 
 def full(job: Job, question: Question) -> tuple:
-    job.interview_date = date(2027, 1, 8)
+    job.add_interview(round="sql", on=date(2027, 1, 8), time="09:00")
     research = Research(note="Little was found.", findings=[
         Finding(text="Candidates on Example Jobs report two rounds.", url="https://example.com/a?b=1&c=(2)", site="example.com",
                 title="Interviews", published="March 2026")])
@@ -42,7 +42,7 @@ def full(job: Job, question: Question) -> tuple:
 def test_markdown_has_every_part(job, question):
     text = to_markdown(*full(job, question))
     assert text.startswith("# Data Scientist, Payments at Northwind Bank: interview guide\n")
-    assert "- **Location:** Pune" in text and "**Interview date:** 8 January 2027" in text
+    assert "- **Location:** Pune" in text and "**Interviews:** SQL: 8 January 2027, 09:00" in text
     assert "Salary" not in text and "Work mode" not in text  # not stated
     assert "- [ ] [Question 1](#question-1): Motivation (easy)" in text  # recruiter round comes first
     assert "| Strong SQL | Must have | [2](#question-2), [3](#question-3) |" in text
