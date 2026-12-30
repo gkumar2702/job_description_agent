@@ -220,15 +220,18 @@ def _requirement_texts(job: Job) -> dict[str, str]:
 # PDF
 
 SYSTEM_FONTS = Path("/System/Library/Fonts")
-FONT_FILES = {  # the first file that exists is used
-    "Text": [SYSTEM_FONTS / "Supplemental/Arial.ttf", Path(reportlab.__file__).parent / "fonts/Vera.ttf"],
-    "TextBold": [SYSTEM_FONTS / "Supplemental/Arial Bold.ttf", Path(reportlab.__file__).parent / "fonts/VeraBd.ttf"],
-    "Code": [SYSTEM_FONTS / "Menlo.ttc", SYSTEM_FONTS / "Supplemental/Courier New.ttf"],
-    "Wide": [SYSTEM_FONTS / "Supplemental/Arial Unicode.ttf"],  # Hindi and most other scripts
-    "Rupee": [SYSTEM_FONTS / "SFNS.ttf"],  # the fonts above have no rupee sign
+OPEN_FONTS = Path(reportlab.__file__).parent / "fonts"
+FONT_FILES = {  # the first that exists is used: the file, and the name of the font when the file has several
+    "Title": [(SYSTEM_FONTS / "Supplemental/Iowan Old Style.ttc", "IowanOldStyle-Bold"), (OPEN_FONTS / "VeraBd.ttf", "")],
+    "Text": [(SYSTEM_FONTS / "Avenir Next.ttc", "AvenirNext-Regular"), (OPEN_FONTS / "Vera.ttf", "")],
+    "TextBold": [(SYSTEM_FONTS / "Avenir Next.ttc", "AvenirNext-DemiBold"), (OPEN_FONTS / "VeraBd.ttf", "")],
+    "Code": [(SYSTEM_FONTS / "Menlo.ttc", ""), (SYSTEM_FONTS / "Supplemental/Courier New.ttf", "")],
+    "Wide": [(SYSTEM_FONTS / "Supplemental/Arial Unicode.ttf", "")],  # Hindi and most other scripts
+    "Rupee": [(SYSTEM_FONTS / "SFNS.ttf", "")],  # for fonts without a rupee sign
 }
 SPELLED = {"₹": "Rs ", "→": "->"}  # for computers without a font that has them
 GREY, LINK, SHADE = HexColor("#555555"), "#1a5fb4", HexColor("#f3f4f6")
+BRAND, WATERMARK = HexColor("#0a5f6d"), HexColor("#edf3f3")
 WIDTH = A4[0] - 36 * mm - 12  # margins, and the 6 points that reportlab adds inside each of them
 
 
@@ -237,14 +240,24 @@ def _fonts() -> dict[str, str]:
     """Register the fonts this computer has. Returns our name -> name in reportlab."""
     found = {"Code": "Courier"}  # built into every PDF viewer
     for name, files in FONT_FILES.items():
-        for file in files:
-            try:
-                pdfmetrics.registerFont(TTFont(f"Guide{name}", str(file)))
-            except (TTFError, OSError):
-                continue
-            found[name] = f"Guide{name}"
-            break
+        for file, wanted in files:
+            font = _font(f"Guide{name}", file, wanted)
+            if font:
+                pdfmetrics.registerFont(font)
+                found[name] = f"Guide{name}"
+                break
     return found
+
+
+def _font(name: str, file: Path, wanted: str) -> TTFont | None:
+    for index in range(20 if wanted else 1):
+        try:
+            font = TTFont(name, str(file), subfontIndex=index)
+        except (TTFError, OSError):  # no such file, or no more fonts in it
+            return None
+        if not wanted or font.face.name in (wanted, wanted.encode()):
+            return font
+    return None
 
 
 @lru_cache(maxsize=8192)
@@ -295,8 +308,8 @@ def _style(name: str, **changes: object) -> ParagraphStyle:
     fonts = _fonts()
     base = {
         "body": {"fontSize": 10, "leading": 14.5, "spaceAfter": 5},
-        "title": {"fontName": fonts["TextBold"], "fontSize": 19, "leading": 24, "spaceAfter": 8},
-        "h1": {"fontName": fonts["TextBold"], "fontSize": 14, "leading": 18, "spaceBefore": 14, "spaceAfter": 6},
+        "title": {"fontName": fonts["Title"], "fontSize": 21, "leading": 24, "spaceAfter": 8},
+        "h1": {"fontName": fonts["Title"], "fontSize": 15, "leading": 18, "spaceBefore": 14, "spaceAfter": 6},
         "h2": {"fontName": fonts["TextBold"], "fontSize": 11, "leading": 15, "spaceBefore": 11, "spaceAfter": 3},
         "label": {"fontName": fonts["TextBold"], "fontSize": 8.5, "leading": 12, "spaceBefore": 4, "spaceAfter": 2,
                   "textColor": GREY},
@@ -339,11 +352,40 @@ def to_pdf(job: Job, questions: list[Question], research: Research | None = None
     return _build(story, _line(job.title))
 
 
+def _logo(canvas, x: float, y: float, height: float, colour: HexColor) -> None:
+    """The letters of static/mark.svg, with the lower left corner at x and y."""
+    canvas.saveState()
+    canvas.translate(x, y + height)
+    canvas.scale(height / 46, -height / 46)  # as in the SVG file, y goes down
+    canvas.translate(-12, -11)
+    canvas.setStrokeColor(colour)
+    canvas.setLineWidth(8)
+    j, d = canvas.beginPath(), canvas.beginPath()
+    j.moveTo(27, 11)
+    j.lineTo(27, 43.5)
+    j.arcTo(8, 34, 27, 53, 0, 90)
+    j.lineTo(12, 53)
+    d.moveTo(34, 15)
+    d.lineTo(36.5, 15)
+    d.arcTo(22, 15, 51, 44, -90, 180)
+    d.lineTo(34, 44)
+    canvas.drawPath(j)
+    canvas.drawPath(d)
+    canvas.restoreState()
+
+
 def _build(story: list[Flowable], title: str) -> bytes:
     def footer(canvas, doc) -> None:
+        # Drawn before the text of the page, so the text is always on top.
+        left, right = 18 * mm + 6, A4[0] - 18 * mm - 6  # the edges of the text
+        _logo(canvas, right - 45 * mm, 22 * mm, 48 * mm, WATERMARK)
+        _logo(canvas, left, 9.2 * mm, 4.2 * mm, BRAND)
+        canvas.setFont(_fonts()["TextBold"], 8)
+        canvas.setFillColor(GREY)
+        canvas.drawString(left + 5.5 * mm, 10 * mm, "JD Agent")
         canvas.setFont(_fonts()["Text"], 8)
         canvas.setFillColor(GREY)
-        canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, f"Page {doc.page}")
+        canvas.drawRightString(right, 10 * mm, f"Page {doc.page}")
 
     # Headings stay with the first lines below them. keepWithNext would move a whole code block to the next page.
     space = {"h1": 120, "h2": 90, "label": 50}
@@ -359,8 +401,8 @@ def _build(story: list[Flowable], title: str) -> bytes:
 
 
 def _text(text: str, style: str) -> Paragraph:
-    bold = style in ("title", "h1", "h2", "label")
-    return Paragraph(_markup(_line(text), "TextBold" if bold else "Text"), _style(style))
+    font = "Title" if style in ("title", "h1") else "TextBold" if style in ("h2", "label") else "Text"
+    return Paragraph(_markup(_line(text), font), _style(style))
 
 
 def _bullet(markup: str, sign: str = "•", level: int = 0) -> Paragraph:

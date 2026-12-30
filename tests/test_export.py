@@ -111,7 +111,7 @@ def test_a_job_without_anything(kind):
 def test_pdf_has_the_content_and_page_numbers(job, question):
     text = " ".join(pdf_text(to_pdf(*full(job, question))).split())
     for part in ("Northwind Bank", "8 January 2027", "Requirements and questions", "1. Motivation (easy)", "ROW_NUMBER()",
-                 "Code (tested)", "Code (not tested: QUALIFY is not in SQLite)", "Handles ties", "March 2026", "Airflow", "Page 1"):
+                 "Code (tested)", "Code (not tested: QUALIFY is not in SQLite)", "Handles ties", "March 2026", "Airflow", "JD Agent", "Page 1"):
         assert part in text
 
 
@@ -147,7 +147,7 @@ def test_long_code_and_long_words_fit(job, question):
     text = pdf_text(data)
     assert all(f"value_{n} = {n}" in text for n in range(200))
     assert re.sub(r"\s", "", text).count("abcdefghij") == 40
-    assert re.sub(r"\s|Page \d+", "", text).count("w" * 900) == 1  # a page can end inside the word
+    assert re.sub(r"\s|JD Agent|Page \d+", "", text).count("w" * 900) == 1  # a page can end inside the word
 
 
 def test_wrapped_code_keeps_every_character():
