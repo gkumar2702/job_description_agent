@@ -21,6 +21,9 @@ export function covers(q) {
   return texts.length > 0 && h("p", { class: "soft" }, `${texts.length === 1 ? "Requirement" : "Requirements"}: ${texts.join("; ")}`);
 }
 
+/** What the user remembers of a question that was really asked. */
+export const askedAs = (q) => q.asked && h("p", { class: "soft" }, h("span", { class: "tag strong" }, "Asked in an interview"), q.asked !== q.question && [" As you noted it: ", h("q", null, q.asked)]);
+
 export const setup = (q) => q.setup && code(q.setup, q.language === "python" ? "Given code" : "Given data", q.language);
 
 const pointList = (q) => q.points.length > 0 && h("section", null, caption("What an interviewer looks for"),
@@ -29,7 +32,7 @@ const pointList = (q) => q.points.length > 0 && h("section", null, caption("What
 /** Answer, code with its real output, and points. */
 export function answerPart(q) {
   return h("div", { class: "answer" },
-    markdown(q.answer),
+    q.answer ? markdown(q.answer) : h("p", { class: "soft" }, "There is no answer yet."),
     q.code && [
       code(q.code, "Solution", q.language),
       q.output && code(q.output, "Output"),

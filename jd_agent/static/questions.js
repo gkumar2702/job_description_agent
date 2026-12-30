@@ -4,7 +4,7 @@ import { h, plural } from "./dom.js";
 import { icon } from "./icons.js";
 import { inline, markdown } from "./markdown.js";
 import { inOrder, tally } from "./progress.js";
-import { answerPart, covers, earlier, LEVELS, questionHead, setup } from "./question.js";
+import { answerPart, askedAs, covers, earlier, LEVELS, questionHead, setup } from "./question.js";
 
 // Writing
 
@@ -36,7 +36,7 @@ function writeForm() {
     const replace = form.replace && questions.length > 0;
     if (replace && !await confirmDialog({
       title: `Replace ${plural(questions.length, "question")}?`,
-      text: `When the new questions are ready, the present ones are deleted with their marks and ${plural(attempts.length, "practice answer")}. This can't be undone.`,
+      text: `When the new questions are ready, the present ones are deleted with their marks and ${plural(attempts.length, "practice answer")}. Questions you were asked in an interview stay. This can't be undone.`,
       yes: "Replace them",
     })) return;
     act("write", async () => {
@@ -65,6 +65,43 @@ function writeForm() {
         busy("write") ? "Starting" : "Write questions"),
       h("p", { class: "soft grow", id: "write-time" }, WRITING_TIME, " ",
         research ? "What the company search found is used." : ["You can ", h("a", { id: "to-company", href: jobLink("company") }, "search the company"), " first. The questions then use what it finds."])));
+}
+
+/** Questions that the user was really asked. */
+function ownForm() {
+  const { job } = app.view;
+  const key = `own-${job.id}`;
+  const form = { text: "", round: job.interviews.findLast((i) => i.result && i.round)?.round ?? "sql", ...session.get(key) };
+  const keep = (name) => (e) => { form[name] = e.target.value; session.set(key, form); };
+  return h("form", {
+    class: "card stack",
+    onsubmit: (e) => {
+      e.preventDefault();
+      const list = form.text.split("\n").map((line) => line.trim()).filter(Boolean);
+      if (!list.length) return setError("own", "Write at least one question.");
+      act("own", async () => {
+        await changeJob("POST", `${jobPath()}/questions/own`, { round: form.round, questions: list });
+        session.remove(key);
+        setOpen(key, false);
+        return () => document.getElementById("step-questions")?.focus();
+      });
+    },
+  },
+  h("h2", null, "Questions you were asked"),
+  h("p", { class: "soft", id: "own-help" }, "One question per line, in your own words. They are saved at once. Claude then completes them, for example with sample data, and writes the answers."),
+  h("div", null, h("label", { for: "own-text" }, "Questions"), h("textarea", { id: "own-text", rows: "6", maxlength: "20000", "aria-describedby": "own-help", value: form.text, oninput: keep("text") })),
+  h("div", null, h("label", { for: "own-round" }, "Round"), h("select", { id: "own-round", value: form.round, onchange: keep("round") },
+    Object.entries(app.state.rounds).map(([id, name]) => h("option", { value: id }, name)))),
+  errorNote("own"),
+  h("div", { class: "row" }, h("button", { class: "button main", id: "own", "aria-disabled": busy("own") ? "true" : null }, busy("own") ? "Saving" : "Save the questions"),
+    button("Cancel", { id: "own-cancel", does: () => { setOpen(key, false); clearError("own"); app.refresh(); } })));
+}
+
+/** Questions whose answer could not be written, for example at the usage limit. */
+function unanswered() {
+  const open = app.view.questions.filter((q) => !q.answer).length;
+  return open > 0 && !running("questions") && h("div", { class: "note" }, h("p", null, `${plural(open, "question")} you were asked ${open === 1 ? "has" : "have"} no answer yet.`),
+    h("div", null, button(open === 1 ? "Write the answer" : "Write the answers", { id: "write-answers", kind: "small", wait: "Starting", does: () => act("write-answers", async () => { await changeJob("POST", `${jobPath()}/questions/answers`); }) })), errorNote("write-answers"));
 }
 
 // The question that is being read
@@ -123,7 +160,7 @@ function reader(q, shown) {
   return h("article", { class: "card reader", id: "reader", "aria-labelledby": "reader-title" },
     h("a", { class: "button quiet narrow-only", id: "to-list", href: jobLink("questions") }, icon("back"), "All questions"),
     h("div", { class: "head" }, h("h2", { id: "reader-title", tabindex: "-1" }, `Question ${all.indexOf(q) + 1}`), questionHead(q)),
-    h("div", { class: "ask" }, markdown(q.question)), covers(q), setup(q),
+    h("div", { class: "ask" }, markdown(q.question)), askedAs(q), covers(q), setup(q),
     h("div", { class: "row" }, toggle(q, "answer", "answer"), q.hint && toggle(q, "hint", "hint"),
       h("a", { class: "button", id: `practise-${q.id}`, href: `${jobLink("practice")}/${q.id}` }, icon("practice"), "Practise this question")),
     part(q, "hint", () => h("div", { class: "hint" }, markdown(q.hint))),
@@ -223,15 +260,17 @@ export function questionsTab() {
   const working = running("questions");
   const key = `write-${job.id}`;
   const open = isOpen(key) && !working;
+  const ownOpen = isOpen(`own-${job.id}`);
+  const own = button("Add questions you were asked", { id: "add-own", "aria-expanded": String(ownOpen), does: () => { setOpen(`own-${job.id}`, !ownOpen); app.refresh(); document.getElementById("own-text")?.focus(); } });
   if (!questions.length) {
-    return [h("h1", { tabindex: "-1" }, "Questions"),
+    return [h("div", { class: "head" }, h("h1", { tabindex: "-1" }, "Questions"), own), ownOpen && ownForm(),
       h("p", { class: "lead" }, "Claude writes interview questions from the requirements. Each has an answer, the points an interviewer looks for and often a hint. Code in the answers is run where possible, and the result is shown."),
       working ? h("p", { class: "card" }, "The questions appear here when all of them are written and checked.") : writeForm()];
   }
   return [
-    h("div", { class: "head" }, h("h1", { tabindex: "-1" }, "Questions"), !working && button(open ? "Close" : [icon("add"), "Write more questions"], {
+    h("div", { class: "head" }, h("h1", { tabindex: "-1" }, "Questions"), h("div", { class: "row" }, own, !working && button(open ? "Close" : [icon("add"), "Write more questions"], {
       id: "write-more", "aria-expanded": String(open), does: () => { setOpen(key, !open); app.refresh(); },
-    })),
-    open && writeForm(), browser(),
+    }))),
+    ownOpen && ownForm(), unanswered(), open && writeForm(), browser(),
   ];
 }

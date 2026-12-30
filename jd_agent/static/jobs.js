@@ -1,5 +1,5 @@
 // The list of jobs.
-import { act, app, button, change, confirmDialog, errorNote, markIcon, MARKS, session } from "./app.js";
+import { act, app, button, change, confirmDialog, errorNote, fold, markIcon, MARKS, session } from "./app.js";
 import { day, daysLeft, h, plural } from "./dom.js";
 import { icon } from "./icons.js";
 import { inline } from "./markdown.js";
@@ -7,14 +7,18 @@ import { bar, countdown, figures, nextStep, PARTS, parts, stateIcon, tally } fro
 import { claudeWarning } from "./settings.js";
 import { WAYS } from "./add.js";
 
-/** Next interview first, then jobs without a date, then past interviews. */
+const CLOSED = "Closed";
+
+/** Next interview first, then the ones without a result, then jobs without a date. */
 function groups(jobs) {
   const days = (job) => daysLeft(job.interview_date);
   const dated = jobs.filter((job) => job.interview_date);
+  const closed = (job) => job.view.job.closed;
   return [
     ["Interview date set", dated.filter((job) => days(job) >= 0).sort((a, b) => days(a) - days(b))],
-    ["No interview date", jobs.filter((job) => !job.interview_date)],
-    ["Interview date passed", dated.filter((job) => days(job) < 0).sort((a, b) => days(b) - days(a))],
+    ["How did it go?", dated.filter((job) => days(job) < 0).sort((a, b) => days(b) - days(a))],
+    ["No interview date", jobs.filter((job) => !job.interview_date && !closed(job))],
+    [CLOSED, jobs.filter(closed)],
   ].filter(([, list]) => list.length);
 }
 
@@ -41,7 +45,7 @@ function card(job) {
   const counts = tally(questions);
   const works = tasks.filter((t) => t.state === "running");
   return h("li", { class: "card job" },
-    h("div", { class: "job-head" }, countdown(job.interview_date),
+    h("div", { class: "job-head" }, countdown(view.job),
       h("div", { class: "grow" },
         h("h3", null, h("a", { id: `job-${job.id}`, href: `#/jobs/${job.id}` }, job.role || job.title)),
         h("p", { class: "soft" }, [job.role && job.company, job.location, `added ${day(job.created_at)}`].filter(Boolean).join(" · ")),
@@ -65,7 +69,7 @@ const ways = () => h("ul", { class: "plain ways" }, Object.entries(WAYS).map(([w
 /** The weakest questions of all jobs that still have their interview ahead. */
 function weakest(jobs) {
   const order = { no: 0, partly: 1 };
-  const list = groups(jobs).filter(([name]) => name !== "Interview date passed").flatMap(([, group]) => group)
+  const list = groups(jobs).filter(([name]) => name !== CLOSED).flatMap(([, group]) => group)
     .flatMap((job) => job.view.questions.filter((q) => q.mark in order).map((q) => ({ q, job }))).sort((a, b) => order[a.q.mark] - order[b.q.mark]);
   return list.length > 0 && h("section", { class: "card" }, h("h2", null, "Weak questions", h("span", { class: "tally" }, list.length)),
     h("ul", { class: "plain lines" }, list.slice(0, 5).map(({ q, job }) => h("li", { class: "result-row" }, markIcon(q.mark), h("span", { class: "unseen" }, MARKS[q.mark]),
@@ -100,7 +104,7 @@ export function jobsPage() {
       h("a", { class: "button main", id: "add", href: "#/add" }, icon("add"), "Add a job")),
     claudeWarning(),
     h("div", { class: "columns wide-first" },
-      h("div", { class: "stack" }, list.map(([name, group]) => h("section", { class: "stack" }, h("h2", { class: "caption" }, `${name} (${group.length})`), h("ul", { class: "plain stack" }, group.map(card))))),
+      h("div", { class: "stack" }, list.map(([name, group]) => name === CLOSED ? fold("closed-jobs", `${CLOSED} (${group.length})`, h("ul", { class: "plain stack" }, group.map(card))) : h("section", { class: "stack" }, h("h2", { class: "caption" }, `${name} (${group.length})`), h("ul", { class: "plain stack" }, group.map(card))))),
       h("div", { class: "stack" }, weakest(jobs), h("section", { class: "card" }, h("h2", null, "Add another job"), ways()),
         h("p", { class: "soft" }, "Jobs are saved on this computer. The texts are sent to Claude, which reads them and writes the questions."))));
 }

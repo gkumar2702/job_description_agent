@@ -18,6 +18,7 @@ const TABS = { overview: overviewTab, details: detailsTab, company: companyTab, 
 const TASKS = {
   details: ["Reading the details", "The details are ready."], questions: ["Writing questions", "The questions are ready."],
   research: ["Looking up the company", "The company search is finished."], resume: ["Comparing the resume", "The resume comparison is ready."],
+  message: ["Reading the added text", "The added text was read."],
 };
 const POLL_MS = 1500;
 const shell = document.getElementById("shell");
@@ -125,7 +126,7 @@ function panel() {
 const PIECES = {
   work: [work, (v) => [v.questions.length]],
   panel: [panel, (v) => {
-    const common = [v.job, app.state?.resume];
+    const common = [v.job, app.state?.resume, v.similar];
     return { details: [common, v.questions.length > 0, Boolean(v.match)], questions: [common, v.questions, v.attempts.length, Boolean(v.research)], practice: [common, v.questions, v.attempts],
       company: [common, v.research], resume: [common, v.match] }[app.route.tab] ?? [common, v.questions, v.attempts.length, v.research, v.match];
   }],
@@ -326,11 +327,11 @@ async function load() {
   failure = "";
   try {
     const [state, data] = await Promise.all([get("/api/state"),
-      route.page === "job" ? get(`/api/jobs/${route.id}`) : route.page === "jobs" ? get("/api/jobs") : null]);
+      route.page === "job" ? get(`/api/jobs/${route.id}`) : route.page !== "settings" ? get("/api/jobs") : null]);
     if (route !== app.route) return;
     app.state = state;
     if (route.page === "job") app.view = data;
-    if (route.page === "jobs") app.jobs = data;
+    if (route.page === "jobs" || route.page === "add") app.jobs = data;
   } catch (error) {
     if (route !== app.route) return;
     if (!(error instanceof ApiError)) throw error;

@@ -23,7 +23,7 @@ The pictures show invented data.
 ## How to use it
 
 1. **Add a job.** Paste the text, choose a file (PDF, Word, text, `.eml`) or pick an email from Gmail.
-2. **Check the details.** They are next to the job description, with the source words marked. Correct what is wrong and set the interview date.
+2. **Check the details.** They are next to the job description, with the source words marked. Correct what is wrong and add your interview rounds with their dates.
 3. **Write questions** for the rounds you expect. Search them, or filter by round, difficulty and how well you knew them.
 
    ![The question list with one open question](docs/questions.png)
@@ -33,7 +33,10 @@ The pictures show invented data.
 
    ![A marked practice answer](docs/practice.png)
 
-6. **Export** the guide as Markdown or PDF.
+6. **After a round,** choose passed, waiting or rejected, and add the questions you were asked. Claude completes them and writes answers. The next step then follows the next round.
+7. **Export** the guide as Markdown or PDF.
+
+When a second email about a job arrives, add it to that job. The app recognises the company, and Claude looks for an interview date. You decide whether to take it over.
 
 The Jobs page shows the days to each interview and the next step for each job. The page has a light and a dark look and works in a narrow window.
 
@@ -109,7 +112,7 @@ Answers can still be wrong. Check anything you plan to say in an interview.
 |---|---|
 | `reader.py` | files and emails to plain text |
 | `mailbox.py`, `gmail.py` | job emails through Claude's Gmail connection, or directly from Google |
-| `extract.py` | text to checked details |
+| `extract.py`, `invite.py` | text to checked details, interview dates in later emails |
 | `questions.py`, `code_check.py` | questions, second check, running code |
 | `try_code.py`, `sql_notes.py` | running and comparing the user's code, SQL that PostgreSQL would reject |
 | `practice.py`, `resume.py`, `research.py` | marking, resume match, company research |

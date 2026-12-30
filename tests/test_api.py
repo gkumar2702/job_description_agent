@@ -93,14 +93,14 @@ def test_whole_path(client, job_id):
 
 
 def test_edits_stay_and_ids_are_never_reused(client, job_id):
-    change = {"facts": {"salary": "40 LPA"}, "interview_date": "2027-01-08", "requirements": [
+    change = {"facts": {"salary": "40 LPA"}, "requirements": [
         {"id": "R1", "text": "Strong SQL"}, {"id": "R2", "text": "Python and pandas"}, {"text": "Spark", "kind": "nice"}]}
     job = client.patch(f"/api/jobs/{job_id}", json=change).json()["job"]
     assert [(r["id"], bool(r["quote"])) for r in job["details"]["requirements"]] == [("R1", True), ("R2", False), ("R5", False)]
     assert job["details"]["salary"] == Fact(value="40 LPA", by="you").model_dump()
     client.post(f"/api/jobs/{job_id}/details")
     job = wait(client, job_id)["job"]
-    assert (job["details"]["salary"]["value"], job["interview_date"]) == ("40 LPA", "2027-01-08")
+    assert job["details"]["salary"]["value"] == "40 LPA"
 
 
 def test_details_are_fixed_once_questions_refer_to_them(client, job_id):
@@ -189,7 +189,7 @@ def test_research_keeps_the_name_that_was_searched(client, job_id):
 
 
 def test_impossible_interview_dates(client, job_id):
-    assert client.patch(f"/api/jobs/{job_id}", json={"interview_date": "0202-01-08"}).status_code == 422
+    assert client.post(f"/api/jobs/{job_id}/interviews", json={"on": "0202-01-08"}).status_code == 422
 
 
 def test_the_user_is_told_what_the_questions_lack(client, job_id):

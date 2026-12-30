@@ -4,7 +4,7 @@ import { day, h, plural } from "./dom.js";
 import { icon } from "./icons.js";
 import { inline, markdown } from "./markdown.js";
 import { bar, figures, tally } from "./progress.js";
-import { answerPart, covers, earlier, given, outcome, questionHead, runResult, setup } from "./question.js";
+import { answerPart, askedAs, covers, earlier, given, outcome, questionHead, runResult, setup } from "./question.js";
 
 // One practice session: `queue` is the order it started with, `at` the open question,
 // `shown` the attempt whose result is on the page for each question.
@@ -26,7 +26,7 @@ const WHICH = { "": ["All", () => true], weak: ["Weak", (q) => q.mark === "no" |
 const SIZES = [5, 10, 20];
 
 function newQueue(round, which = "") {
-  const fits = new Set(app.view.questions.filter((q) => (!round || q.round === round) && WHICH[which][1](q)).map((q) => q.id));
+  const fits = new Set(app.view.questions.filter((q) => q.answer && (!round || q.round === round) && WHICH[which][1](q)).map((q) => q.id));
   const ids = app.view.practice_order.filter((id) => fits.has(id));
   if (which !== "todo") return ids;
   // In turn, so that a short practice has both.
@@ -263,7 +263,7 @@ function one(q) {
         h("a", { class: "button", id: "practice-stop", href: jobLink("practice") }, "Leave practice")),
       track(run, q)),
     h("div", { class: `desk ${shown ? "marked" : ""}` },
-      h("section", { class: "card task", "aria-label": "Question" }, questionHead(q), h("div", { class: "ask" }, markdown(q.question)), covers(q), setup(q),
+      h("section", { class: "card task", "aria-label": "Question" }, questionHead(q), h("div", { class: "ask" }, markdown(q.question)), askedAs(q), covers(q), setup(q),
         q.hint && !shown && (isOpen(hint) ? h("div", { class: "hint", id: "hint", tabindex: "-1" }, markdown(q.hint))
           : h("div", null, button("Show a hint", { id: "hint-button", does: () => { setOpen(hint, true); app.refresh(); document.getElementById("hint")?.focus(); } }))),
         q.mark && !shown && h("p", { class: "row soft" }, "Your present mark:", markLabel(q.mark)),

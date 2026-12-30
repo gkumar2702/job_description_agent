@@ -12,14 +12,16 @@ from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, Response, UploadFile
+from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field, StringConstraints, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import Message as Event
 
-from . import __version__, export, extract, practice, questions, reader, research, resume, try_code
+from . import __version__, export, extract, invite, practice, questions, reader, research, resume, try_code
 from .config import Settings
 from .gmail import Gmail
 from .llm import LLM, Claude
@@ -28,8 +30,10 @@ from .models import (
     FACTS,
     ROUNDS,
     Fact,
+    Id,
     Job,
     Mark,
+    Message,
     Practice,
     Problem,
     Question,
@@ -45,8 +49,9 @@ from .tasks import Progress, Tasks
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
-Kind = Literal["details", "questions", "research", "resume"]
+Kind = Literal["details", "questions", "research", "resume", "message"]
 Text = Annotated[str, Field(max_length=300)]
+Into = Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{0,64}$")]  # the job that a text is added to, empty for a new job
 
 
 class NewText(Strict):
@@ -67,17 +72,40 @@ class RequirementEdit(Strict):
 class JobEdit(Strict):
     """Only the fields that are sent are changed."""
 
-    interview_date: date | None = None
+    separate: bool | None = None  # true: not the same as another job of this company
     facts: dict[Literal["company", "role", "location", "work_mode", "experience", "salary"], Text] | None = None
     requirements: list[RequirementEdit] | None = Field(None, max_length=60)
     requirements_version: int | None = None  # the version the page showed when editing began
 
-    @field_validator("interview_date")
+
+class InterviewEdit(Strict):
+    """Only the fields that are sent are changed."""
+
+    round: Round | Literal[""] = ""
+    on: date | None = None
+    time: str = Field("", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
+    result: Literal["", "waiting", "passed", "rejected"] = ""
+    notes: str = Field("", max_length=5000)
+
+    @field_validator("on")
     @classmethod
     def plausible(cls, value: date | None) -> date | None:
         if value and not 2000 <= value.year <= 2100:
             raise ValueError("Enter the year with four digits, for example 2027.")
         return value
+
+
+class Decision(Strict):
+    take: bool
+
+
+class Merge(Strict):
+    into: Id
+
+
+class OwnQuestions(Strict):
+    round: Round
+    questions: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=1000)]] = Field(min_length=1, max_length=20)
 
 
 class NewQuestions(Strict):
@@ -136,7 +164,7 @@ class BodyLimit:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         size = 0
 
-        async def limited() -> Message:
+        async def limited() -> Event:
             nonlocal size
             message = await receive()
             size += len(message.get("body", b""))
@@ -218,6 +246,14 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
             raise Problem("Read the details of this job first.")
         return job
 
+    def similar(job: Job) -> list[dict]:
+        """Older jobs of the company that this new one names, because a second email is often about the same job."""
+        if job.separate:
+            return []
+        newest_first = store.jobs()
+        older = newest_first[[other.id for other in newest_first].index(job.id) + 1:]
+        return [{"id": other.id, "title": other.title} for other in invite.about(job.source, older)]
+
     def view(job_id: str) -> dict:
         job, asked, attempts = get_job(job_id), store.questions(job_id), store.attempts(job_id)
         found, match = store.research(job_id), store.match(job_id)
@@ -231,6 +267,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
             "tasks": [t.model_dump(mode="json") for t in tasks.current(job_id)],
             "practice": session.model_dump(mode="json") if (session := store.practice(job_id)) else None,
             "drafts": store.drafts(job_id),
+            "similar": similar(job) if not asked else [],
         }
 
     def brief(job: Job) -> dict:
@@ -238,7 +275,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
         found, match = store.research(job.id), store.match(job.id)
         return {
             "job": job.model_dump(mode="json", include={
-                "id": True, "interview_date": True,
+                "id": True, "interview_date": True, "next_interview": True, "closed": True, "interviews": {"__all__": {"id", "round", "on", "time", "result"}},
                 "details": {**{name: {"value"} for name in FACTS}, "requirements": {"__all__": {"id"}}}}),
             "questions": [q.model_dump(mode="json", include={"id", "round", "mark", "requirement_ids", "question"}) for q in store.questions(job.id)],
             "research": found.model_dump(mode="json", include={"findings": {"__all__": {"kind"}}}) if found else None,
@@ -261,7 +298,29 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
 
         return tasks.start(job.id, "details", work)
 
-    def add_job(source: Source) -> dict:
+    def add_message(job: Job, source: Source) -> None:
+        """Keep a later email with its job, and look for an interview date in it."""
+        message = Message(source=source)
+
+        async def work(progress: Progress) -> str:
+            found = await invite.find_interviews(source, quick, progress, date.today())
+            if fresh := store.job(job.id):
+                for saved in fresh.messages:
+                    if saved.id == message.id:
+                        saved.found = found
+                store.save_job(fresh)
+            return "" if found else "The text was added to this job. It has no interview date."
+
+        if "message" in tasks.running(job.id):
+            raise Problem("Another text is being read for this job. Wait a moment, then try again.")
+        job.messages.append(message)
+        store.save_job(job)
+        tasks.start(job.id, "message", work)
+
+    def add_job(source: Source, into: str = "") -> dict:
+        if into:
+            add_message(get_job(into), source)
+            return view(into)
         job = Job(source=source)
         store.save_job(job)
         read_details(job)
@@ -309,16 +368,27 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
         return rows
 
     @app.post("/api/jobs/text", status_code=201)
-    async def add_text(body: NewText) -> dict:
-        return add_job(reader.read_paste(body.text, body.title))
+    async def add_text(body: NewText, into: Into = "") -> dict:
+        return add_job(reader.read_paste(body.text, body.title), into)
 
     @app.post("/api/jobs/file", status_code=201)
-    async def add_file(file: Annotated[UploadFile, File()]) -> dict:
-        return add_job(await asyncio.to_thread(reader.read_apart, "file", *await uploaded(file)))
+    async def add_file(file: Annotated[UploadFile, File()], into: Into = "") -> dict:
+        return add_job(await asyncio.to_thread(reader.read_apart, "file", *await uploaded(file)), into)
 
     @app.post("/api/jobs/gmail", status_code=201)
-    async def add_gmail(body: NewGmail) -> dict:
-        return add_job(await mail.read(body.id))
+    async def add_gmail(body: NewGmail, into: Into = "") -> dict:
+        return add_job(await mail.read(body.id), into)
+
+    @app.post("/api/jobs/{job_id}/merge")
+    async def merge(job_id: str, body: Merge) -> dict:
+        """Move the text of a new job to the job it is about. The new one is deleted."""
+        extra, job = get_job(job_id), get_job(body.into)
+        if body.into == job_id or store.questions(job_id) or extra.messages or extra.interviews:
+            raise Problem("Only a new job without questions and interviews can be added to another one.")
+        add_message(job, extra.source)
+        await tasks.cancel(job_id)
+        store.delete_job(job_id)
+        return view(body.into)
 
     @app.get("/api/jobs/{job_id}")
     async def show(job_id: str) -> dict:
@@ -328,8 +398,8 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
     async def edit(job_id: str, body: JobEdit) -> dict:
         editing = body.facts is not None or body.requirements is not None
         job = ready(job_id) if editing else get_job(job_id)
-        if "interview_date" in body.model_fields_set:
-            job.interview_date = body.interview_date
+        if body.separate is not None:
+            job.separate = body.separate
         for name, value in (body.facts or {}).items():
             if value.strip() != getattr(job.details, name).value:
                 setattr(job.details, name, Fact(value=value.strip(), by="you"))
@@ -346,6 +416,62 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
         await tasks.cancel(job_id)
         if not store.delete_job(job_id):
             raise HTTPException(404, "This job doesn't exist any more.")
+
+    # Interviews
+
+    def find(items: list, item_id: str, name: str):
+        for item in items:
+            if item.id == item_id:
+                return item
+        raise HTTPException(404, f"This {name} doesn't exist any more.")
+
+    @app.post("/api/jobs/{job_id}/interviews", status_code=201)
+    async def add_interview(job_id: str, body: InterviewEdit) -> dict:
+        job = get_job(job_id)
+        if len(job.interviews) >= 30:
+            raise Problem("A job can have at most 30 interviews.")
+        job.add_interview(**body.model_dump())
+        store.save_job(job)
+        return view(job_id)
+
+    @app.patch("/api/jobs/{job_id}/interviews/{interview_id}")
+    async def edit_interview(job_id: str, interview_id: str, body: InterviewEdit) -> dict:
+        job = get_job(job_id)
+        interview = find(job.interviews, interview_id, "interview")
+        for name in body.model_fields_set:
+            setattr(interview, name, getattr(body, name))
+        job.sort_interviews()
+        store.save_job(job)
+        return view(job_id)
+
+    @app.delete("/api/jobs/{job_id}/interviews/{interview_id}")
+    async def delete_interview(job_id: str, interview_id: str) -> dict:
+        job = get_job(job_id)
+        job.interviews.remove(find(job.interviews, interview_id, "interview"))
+        store.save_job(job)
+        return view(job_id)
+
+    @app.post("/api/jobs/{job_id}/messages/{message_id}/found/{number}")
+    async def decide(job_id: str, message_id: str, number: Annotated[int, PathParam(ge=0)], body: Decision) -> dict:
+        """Take over an interview that was found in a message, or ignore it."""
+        job = get_job(job_id)
+        message = find(job.messages, message_id, "text")
+        if number >= len(message.found):
+            raise HTTPException(404, "This suggestion doesn't exist any more.")
+        if body.take:
+            invite.use(job, message, number)
+        else:
+            message.found.pop(number)
+        job.sort_interviews()
+        store.save_job(job)
+        return view(job_id)
+
+    @app.delete("/api/jobs/{job_id}/messages/{message_id}")
+    async def delete_message(job_id: str, message_id: str) -> dict:
+        job = get_job(job_id)
+        job.messages.remove(find(job.messages, message_id, "text"))
+        store.save_job(job)
+        return view(job_id)
 
     # Long work. Each call returns at once; the page follows the progress in `tasks`.
 
@@ -409,6 +535,37 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
         return view(job_id)
 
     # Questions and practice
+
+    def write_answers(job_id: str) -> None:
+        async def work(progress: Progress) -> str:
+            open_ones = [q for q in store.questions(job_id) if q.asked and not q.answer]
+            done, problem = await questions.answer_questions(ready(job_id), open_ones, model, progress)
+            for question in done:
+                store.answer_question(question)
+            if len(done) == len(open_ones):
+                return "The answers to the questions you were asked are ready."
+            why = problem or "The others did not pass the checks."
+            return f"{len(done)} of {len(open_ones)} answers were written. {why}"
+
+        tasks.start(job_id, "questions", work)
+
+    @app.post("/api/jobs/{job_id}/questions/own", status_code=201)
+    async def add_own(job_id: str, body: OwnQuestions) -> dict:
+        """Questions that the user was really asked. They are saved at once, and Claude writes the answers after that."""
+        ready(job_id)
+        known = {" ".join(q.asked.lower().split()) for q in store.questions(job_id)}
+        new = {" ".join(text.lower().split()): text for text in body.questions}
+        store.add_questions(job_id, [Question(round=body.round, topic="Asked in an interview", difficulty="medium", question=text, asked=text, answer="", points=[])
+                                     for key, text in new.items() if key not in known])
+        if "questions" not in tasks.running(job_id) and set(new) - known:
+            write_answers(job_id)
+        return view(job_id)
+
+    @app.post("/api/jobs/{job_id}/questions/answers", status_code=202)
+    async def answers(job_id: str) -> dict:
+        ready(job_id)
+        write_answers(job_id)
+        return view(job_id)
 
     def get_question(question_id: str) -> tuple[str, Question]:
         found = store.question(question_id)

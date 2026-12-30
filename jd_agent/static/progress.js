@@ -2,12 +2,13 @@
 import { app, MARKS, NOT_ANSWERED, running } from "./app.js";
 import { day, daysLeft, daysText, h, plural } from "./dom.js";
 import { icon } from "./icons.js";
+import { interviewName, nextInterview } from "./interviews.js";
 
 export const PARTS = {
   overview: ["Overview", "overview"], details: ["Details", "details"], company: ["Company", "building"], questions: ["Questions", "questions"],
   resume: ["Resume", "resume"], practice: ["Practice", "practice"], export: ["Export", "download"],
 };
-export const TASK_PART = { details: "details", questions: "questions", research: "company", resume: "resume" };
+export const TASK_PART = { details: "details", questions: "questions", research: "company", resume: "resume", message: "overview" };
 export const NEEDS = { must: "Must have", nice: "Nice to have", duty: "Duty" }; // kinds of requirements
 const FACTS = ["company", "role", "location", "work_mode", "experience", "salary"];
 
@@ -38,14 +39,18 @@ export function figures(counts) {
     h("span", null, h("i", { class: `fill-${mark || "none"}` }), h("strong", null, counts[mark]), ` ${MARKS[mark] ?? NOT_ANSWERED}`)));
 }
 
-/** The interview date as days left. */
-export function countdown(date) {
-  if (!date) return h("p", { class: "count-tile none" }, h("span", null, "No interview date"));
+/** The next interview as days left. */
+export function countdown(job) {
+  const next = nextInterview(job);
+  if (!next?.on) {
+    return h("p", { class: "count-tile none" }, h("span", null, job.closed ? "Closed" : !next && job.interviews.some((i) => i.result === "waiting") ? "Waiting for the result" : "No interview date"));
+  }
+  const date = next.on;
   const days = daysLeft(date);
   const many = Math.abs(days);
   return h("p", { class: `count-tile ${days < 0 ? "past" : days <= 3 ? "soon" : ""}` },
     h("span", null, days < 0 ? "Interview was" : days ? "Interview in" : "Interview"), " ",
-    h("strong", null, days ? many : "Today", days !== 0 && h("span", null, ` ${many === 1 ? "day" : "days"}${days < 0 ? " ago" : ""}`)), " ", h("small", null, day(date)));
+    h("strong", null, days ? many : "Today", days !== 0 && h("span", null, ` ${many === 1 ? "day" : "days"}${days < 0 ? " ago" : ""}`)), " ", h("small", null, day(date)), (next.time || next.round) && [" ", h("small", null, [next.time, next.round && interviewName(next)].filter(Boolean).join(" · "))]);
 }
 
 export function gaps(view) {
@@ -103,8 +108,10 @@ export function nextStep(view) {
   const failed = (kind) => tasks.find((t) => t.kind === kind && t.state === "failed");
   if (running("details", view)) return { part: "details", title: "Claude is reading the job description", why: "This usually takes less than a minute." };
   if (!details) return { part: "details", run: "details", title: "Read the details", why: failed("details")?.message || "The job description has not been read yet." };
-  if (job.interview_date && daysLeft(job.interview_date) < 0) {
-    return { part: "details", title: "Set the next interview date", why: `The date you entered was ${daysText(job.interview_date)}.`, label: "Open the details" };
+  const coming = nextInterview(job);
+  if (job.closed) return { part: "questions", title: "This job is closed", why: "Add the questions you were asked while you remember them. They are good practice for the next company.", label: "Open the questions" };
+  if (coming?.on && daysLeft(coming.on) < 0) {
+    return { part: "overview", result: coming, title: `How did ${coming.round ? `the round “${interviewName(coming)}”` : "the interview"} go?`, why: `It was ${daysText(coming.on)}.` };
   }
   const company = details.company.value;
   if (!questions.length && !running("questions", view)) {
@@ -123,6 +130,16 @@ export function nextStep(view) {
   const counts = tally(questions);
   const soon = job.interview_date && daysLeft(job.interview_date) <= 3;
   if (compare && !counts.answered && !soon) return compare;
+  if (coming?.round && !running("questions", view)) {
+    const name = interviewName(coming);
+    const own = tally(questions.filter((q) => q.round === coming.round));
+    const time = coming.on ? daysText(coming.on) : "next";
+    if (!own.all) return { part: "questions", title: `Write questions for ${name}`, why: `This round is ${time}, and it has no questions yet.`, label: "Open the questions" };
+    if (own.weak || own[""]) {
+      return { part: "practice", run: "todo", round: coming.round, title: `Practise ${name}: ${[own.weak && `${own.weak} weak`, own[""] && `${own[""]} new`].filter(Boolean).join(", ")}`,
+        why: `This round is ${time}.${own.weak && own[""] ? " Weak questions and ones you have not answered come in turn." : ""}` };
+    }
+  }
   if (!counts.answered) {
     return { part: "practice", run: "practice", title: "Start practice", why: `You answer ${plural(counts.all, "question")} one at a time, and Claude marks each answer.` };
   }

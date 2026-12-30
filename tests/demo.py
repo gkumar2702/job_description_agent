@@ -18,7 +18,7 @@ from pathlib import Path
 
 import uvicorn
 
-from jd_agent import api, extract, practice, questions, research, resume
+from jd_agent import api, extract, invite, practice, questions, research, resume
 from jd_agent.config import Settings
 from jd_agent.models import (
     ROUNDS,
@@ -36,6 +36,7 @@ from jd_agent.models import (
     Resume,
     ResumeMatch,
     Source,
+    Suggestion,
     Task,
 )
 from jd_agent.store import Store
@@ -227,8 +228,11 @@ def seed_more(store: Store) -> None:
         job = Job(
             source=Source(text=f"[Invented example]\n{company or 'We'} looks for a {role}.\n" + "\n".join(f"- {need}" for need in needs)), created_at=f"2026-01-{10 + n}T08:00:00+00:00",
             details=Details(company=fact(company, company), role=fact(role, role), location=fact(city, ""), rounds=["sql", "case", "behavioural"],
-                            requirements=[Requirement(id=f"R{i}", text=need, quote=need) for i, need in enumerate(needs, 1)]),
-            interview_date=None if days is None else date.today() + timedelta(days=days))
+                            requirements=[Requirement(id=f"R{i}", text=need, quote=need) for i, need in enumerate(needs, 1)]))
+        if days is not None:
+            job.add_interview(round=("sql", "case", "", "behavioural")[n % 4], on=date.today() + timedelta(days=days))
+        if n == 0:
+            job.add_interview(round="recruiter", on=date.today() - timedelta(days=9), result="rejected", notes="Invented: they chose someone with more experience.")
         store.save_job(job)
         store.add_questions(job.id, [
             Question(round=round, topic=topic, difficulty=level, question=text, answer=answer, points=["Gives a clear answer", "Names one limit"], mark=mark,
@@ -241,7 +245,10 @@ def seed(store: Store) -> None:
     store.save_resume(Resume(name="invented-resume.pdf", text="Invented resume. Planned and analysed 9 A/B tests. " * 40))
     books = Job(source=Source(text=BOOKS, title="Product Analyst (forwarded)", sender="Jobs <jobs@example.com>", kind="email"), created_at="2026-01-03T08:00:00+00:00")
     freight = Job(source=Source(text=FREIGHT, title="Analytics Engineer.pdf", kind="file"), details=freight_details(), created_at="2026-01-04T08:00:00+00:00")
-    bank = Job(source=Source(text=BANK), details=bank_details(), interview_date=date.today() + timedelta(days=9), created_at="2026-01-05T08:00:00+00:00")
+    bank = Job(source=Source(text=BANK), details=bank_details(), created_at="2026-01-05T08:00:00+00:00")
+    bank.add_interview(round="recruiter", on=date.today() - timedelta(days=12), time="16:30", result="passed", notes="Invented: asked about notice period and salary.")
+    bank.add_interview(round="sql", on=date.today() + timedelta(days=9), time="09:00")
+    bank.add_interview(round="hiring_manager")
     for job in (books, freight, bank):
         store.save_job(job)
     store.save_task(Task(job_id=books.id, kind="details", state="failed", message="Claude didn't answer within 240 seconds. Try again."))
@@ -298,6 +305,19 @@ async def fake_questions(job, rounds, count, llm, progress, existing=(), researc
             for n in range(count - 1)], None  # one fewer, so that the page shows the remark about it
 
 
+async def fake_answers(job, asked, llm, progress) -> tuple[list[Question], None]:
+    await steps(progress, "Writing answers", 4)
+    return [q.model_copy(update={"question": f"{q.asked} (Invented example data is added here.)", "topic": "Invented topic", "answer": "An invented answer.",
+                                 "points": ["An invented point"]}) for q in asked], None
+
+
+async def fake_interviews(source, llm, progress, today) -> list[Suggestion]:
+    await steps(progress, "Looking for an interview date", 3)
+    if "round" not in source.text:
+        return []
+    return [Suggestion(round="sql", on=today + timedelta(days=11), time="15:00", zone="IST", quote="your SQL round is now at 15:00 IST")]
+
+
 async def fake_grade(question, answer, llm, run=None) -> Attempt:
     await asyncio.sleep(3 * STEP)
     if "error" in answer:
@@ -329,7 +349,7 @@ class FakeClaude:
 
 
 class FakeGmail:
-    emails = {"m1": ("Interview for Analytics Engineer", FREIGHT), "m2": ("Your application: Data Scientist, Payments", BANK), "m3": ("New role for you: Product Analyst", BOOKS)}
+    emails = {"m1": ("Interview for Analytics Engineer", FREIGHT), "m2": ("Your application: Data Scientist, Payments", BANK), "m4": ("Your next round at Northwind Bank", "Hello, your SQL round is now at 15:00 IST in eleven days. Northwind Bank"), "m3": ("New role for you: Product Analyst", BOOKS)}
 
     def status(self) -> dict:
         return {"way": "claude", "connected": True, "problem": ""}
@@ -350,6 +370,7 @@ class FakeGmail:
 
 def build(home: Path, bare: bool = False):
     extract.extract, questions.write_questions, practice.grade = fake_extract, fake_questions, fake_grade
+    questions.answer_questions, invite.find_interviews = fake_answers, fake_interviews
     research.research, resume.match_resume = fake_research, fake_match
     settings = Settings(home=home, _env_file=None)
     settings.make_home()

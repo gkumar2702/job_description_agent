@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import math
+import textwrap
 from collections import Counter
 from collections.abc import Sequence
 from typing import Literal
@@ -36,6 +37,10 @@ class _Topic(BaseModel):
     focus: str = Field(description="One sentence: the situation and what the question tests")
     difficulty: Difficulty
     requirement_ids: list[str] = Field(description="1 to 3 ids of requirements this tests")
+
+
+class _Asked(_Topic):
+    asked: str  # what the user remembers of the question
 
 
 class _Plan(BaseModel):
@@ -192,6 +197,20 @@ async def write_questions(job: Job, rounds: list[Round], count: int, llm: LLM, p
     order = list(ROUNDS)
     done = sorted(writer.accepted, key=lambda q: (order.index(q.round), DIFFICULTIES.index(q.difficulty)))
     return done, writer.problem if len(done) < count else None
+
+
+async def answer_questions(job: Job, asked: Sequence[Question], llm: LLM, progress: Progress) -> tuple[list[Question], Problem | None]:
+    """Answers for questions that the user was really asked, with the ids of those questions, and what stopped Claude."""
+    writer = _Writer(job, llm, progress, ())
+    progress("Writing answers", 0, len(asked))
+    await writer.write([_Asked(
+        round=q.round, topic=textwrap.shorten(q.asked, 60, placeholder=" ..."), difficulty="medium", requirement_ids=[], asked=q.asked,
+        focus="The candidate was really asked this in an interview. Keep its meaning. Add only what is needed to answer it, such as example data.") for q in asked])
+    if writer.failed and not (writer.problem and writer.problem.stop):
+        again, writer.failed = _replacements(writer.failed, [], set()), []
+        await writer.write(again)
+    done = {q.asked: q for q in writer.accepted}
+    return [done[q.asked].model_copy(update={"id": q.id}) for q in asked if q.asked in done], writer.problem if len(done) < len(asked) else None
 
 
 # Planning
@@ -458,7 +477,7 @@ def _has_assert(check: str) -> bool:
 def _question(topic: _Topic, draft: _Draft) -> Question:
     code = draft.code.strip()
     return Question(
-        round=topic.round, topic=topic.topic, difficulty=topic.difficulty, requirement_ids=topic.requirement_ids,
+        asked=getattr(topic, "asked", ""), round=topic.round, topic=topic.topic, difficulty=topic.difficulty, requirement_ids=topic.requirement_ids,
         question=draft.question.strip(), language=draft.language, setup=draft.setup.strip(), code=code,
         check=draft.check.strip() if code and draft.language == "python" else "", hint=draft.hint.strip(),
         answer=draft.answer.strip(), points=[p.strip() for p in draft.points if p.strip()],

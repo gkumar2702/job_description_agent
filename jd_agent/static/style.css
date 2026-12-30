@@ -284,7 +284,7 @@ td q { color: var(--ink); }
 .job-head { display: flex; gap: 1.1rem; align-items: start; }
 .job-head .grow { display: grid; gap: .25rem; }
 .job-next { margin-top: .3rem; font-weight: 550; }
-.count-tile { display: grid; align-content: center; justify-items: center; flex: none; width: 6.75rem; min-height: 5.5rem; padding: .4rem; border: 1px solid var(--next); border-radius: 10px; background: var(--wash); color: var(--ink); font-size: .8125rem; text-align: center; line-height: 1.35; }
+.count-tile { display: grid; align-content: center; justify-items: center; flex: none; width: 7.75rem; min-height: 5.5rem; padding: .4rem; border: 1px solid var(--next); border-radius: 10px; background: var(--wash); color: var(--ink); font-size: .8125rem; text-align: center; line-height: 1.35; }
 .count-tile strong { font: 700 1.75rem/1.2 var(--title); }
 .count-tile strong span { font-size: .875rem; letter-spacing: 0; }
 .count-tile small { margin-top: .2rem; font-size: .8125rem; color: var(--soft); }
@@ -331,9 +331,6 @@ td q { color: var(--ink); }
 .part strong { font-weight: 600; }
 .part-state { display: flex; gap: .4rem; }
 .part-state .icon { width: 1.05rem; height: 1.05rem; margin-top: .05rem; }
-.date .fact { grid-template-columns: minmax(0, 1fr) auto; }
-.date .fact :is(dt, dd:not(.end)) { grid-column: 1; }
-.date .fact .end { grid-column: 2; grid-row: 1 / span 2; }
 .part .soft { line-height: 1.4; }
 .round-row { display: flex; align-items: center; gap: .75rem; }
 .round-row .name { flex: 0 0 11.5rem; font-weight: 500; }
@@ -349,6 +346,16 @@ td q { color: var(--ink); }
 .format > .icon { color: var(--accent); }
 
 /* Details */
+.interview { display: flex; align-items: flex-start; gap: .6rem; }
+.interview > .icon { margin-top: .15rem; }
+.interview .grow { display: grid; gap: .3rem; min-width: 0; }
+.round-row .name .tag { margin-left: .5rem; }
+.count-tile small + small { margin-top: 0; }
+.stack > div:has(> label) { display: grid; gap: .3rem; }
+.interview .button.quiet { min-height: 32px; }
+.interview-form .fields { grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); }
+.interview-form .fields > * { grid-column: auto; min-width: 0; }
+.interview-form :is(input, select, textarea) { width: 100%; }
 .fact { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: .2rem 1rem; align-items: baseline; padding: .6rem 0; border-top: 1px solid var(--rule); }
 .fact:first-child { padding-top: 0; border-top: 0; }
 .fact:last-child { padding-bottom: 0; }
@@ -477,7 +484,7 @@ tbody th { font-weight: 550; }
   .hero { display: grid; grid-template-columns: minmax(0, 1fr); }
   .job-head { flex-wrap: wrap; }
   .job-head .grow { flex-basis: 100%; }
-  .count-tile { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: start; gap: .3rem; width: auto; min-height: 0; padding: .5rem .8rem; }
+  .count-tile { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: start; gap: .3rem; flex: 0 1 auto; min-width: 0; width: auto; min-height: 0; padding: .5rem .8rem; }
   .count-tile strong { font-size: 1.125rem; }
   .count-tile small { margin: 0 0 0 .5rem; }
   .hero .count-tile { justify-self: start; }

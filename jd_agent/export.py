@@ -29,7 +29,7 @@ from reportlab.platypus import (
     XPreformatted,
 )
 
-from .models import FACTS, ROUNDS, Job, Question, Research, ResumeMatch
+from .models import FACTS, ROUNDS, Interview, Job, Question, Research, ResumeMatch
 
 KINDS = {"must": "Must have", "nice": "Nice to have", "duty": "What you would do"}
 STATUS = {"shown": "Shown", "partly": "Partly shown", "missing": "Missing"}
@@ -68,9 +68,15 @@ def _findings_title(research: Research) -> str:
 
 def _facts(job: Job) -> list[tuple[str, str]]:
     facts = [(name.replace("_", " ").capitalize(), _line(getattr(job.details, name).value)) for name in FACTS] if job.details else []
-    if job.interview_date:
-        facts.append(("Interview date", f"{job.interview_date.day} {job.interview_date:%B %Y}"))
+    if job.interviews:
+        facts.append(("Interviews", "; ".join(map(_interview, job.interviews))))
     return [(name, value) for name, value in facts if value]
+
+
+def _interview(interview: Interview) -> str:
+    when = f"{interview.on.day} {interview.on:%B %Y}" if interview.on else "no date"
+    state = {"waiting": "waiting for the result"}.get(interview.result, interview.result)
+    return ", ".join(part for part in (f"{ROUNDS.get(interview.round, 'Interview')}: {when}", interview.time, state) if part)
 
 
 def _by_round(questions: list[Question]) -> list[tuple[str, list[tuple[int, Question]]]]:
