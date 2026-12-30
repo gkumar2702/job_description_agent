@@ -115,8 +115,34 @@ async def test_python_failures_say_why(code, check, reason):
 
 @needs_sandbox
 async def test_missing_packages_are_not_a_failure():
-    result = await run_code("python", "", "import pandas.testing")
-    assert (result.state, result.error) == ("not_run", "needs pandas")
+    result = await run_code("python", "", "import polars.testing")
+    assert (result.state, result.error) == ("not_run", "needs polars")
+
+
+@needs_sandbox
+async def test_pandas_and_numpy_can_be_used():
+    setup = "import pandas as pd\nimport numpy as np\ndf = pd.DataFrame({'day': pd.to_datetime(['2026-01-05', '2026-02-03']), 'fee': [2, np.nan]})"
+    result = await run_code("python", setup, "total = df.set_index('day').resample('ME')['fee'].sum()", "assert total.tolist() == [2, 0]\nprint(total.sum())")
+    assert (result.state, result.output, result.error) == ("passed", "2.0", "")
+    assert (await run_code("python", "", "import numpy, pandas", "print(1)")).state == "passed"
+
+
+@needs_sandbox
+@pytest.mark.parametrize("code", [
+    "import ctypes\nctypes.CDLL(None)", "import fastapi", "import numpy as np\nnp.lib.stride_tricks.as_strided(np.zeros(1), (9,))",
+    "import os\nos.listdir(os.path.dirname(pd.__file__) + '/../fastapi')", "pd.read_csv('/etc/hosts')", "pd.read_csv('http://127.0.0.1:9/x')",
+    "pd.DataFrame({'a': [1]}).to_csv('/private/tmp/jd-agent-probe.csv')",
+])
+async def test_pandas_opens_no_way_out(code):
+    result = await run_code("python", "import pandas as pd", code, "print('ran')")
+    assert result.state != "passed" and "ran" not in result.output
+    assert not os.access("/private/tmp/jd-agent-probe.csv", os.F_OK)
+
+
+async def test_sql_gives_the_values_back():
+    assert (await run_code("sql", TABLE, "SELECT id, note, amount FROM pay ORDER BY id")).rows == [[1, "a;b", 5.5], [2, "NULL", 7.0]]
+    many = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) SELECT i FROM n"
+    assert (await run_code("sql", "", many)).rows is None
 
 
 @needs_sandbox

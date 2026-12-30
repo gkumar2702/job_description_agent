@@ -1,10 +1,10 @@
 // Practice: one question at a time, marked by Claude.
-import { act, actionTime, app, busy, button, changeJob, errorNote, fold, isOpen, jobLink, keep, markIcon, markLabel, MARKS, roundName, sendKept, session, setOpen } from "./app.js";
+import { act, actionTime, app, busy, button, change, changeJob, errorNote, fold, isOpen, jobLink, keep, markIcon, markLabel, MARKS, roundName, sendKept, session, setOpen } from "./app.js";
 import { day, h, plural } from "./dom.js";
 import { icon } from "./icons.js";
 import { inline, markdown } from "./markdown.js";
 import { bar, figures, tally } from "./progress.js";
-import { answerPart, covers, earlier, given, outcome, questionHead, setup } from "./question.js";
+import { answerPart, covers, earlier, given, outcome, questionHead, runResult, setup } from "./question.js";
 
 // One practice session: `queue` is the order it started with, `at` the open question,
 // `shown` the attempt whose result is on the page for each question.
@@ -155,6 +155,23 @@ function submit(q) {
   });
 }
 
+const runs = new Map(); // question id -> the answer that was run last and its result
+
+function runCode(q) {
+  const answer = draftOf(q);
+  act(`run-${q.id}`, async () => {
+    runs.delete(q.id);
+    runs.set(q.id, { answer, result: await change("POST", `/api/questions/${q.id}/run`, { answer }) });
+    return () => document.getElementById("run-result")?.scrollIntoView({ block: "nearest" });
+  });
+}
+
+function lastRun(q) {
+  const run = runs.get(q.id);
+  return run && h("section", { id: "run-result", "aria-label": "Result of your code", role: "status" },
+    h("p", { class: "soft", id: "run-old", hidden: run.answer === draftOf(q) }, "You changed the code after this run."), runResult(run.result));
+}
+
 function answerForm(q) {
   const marking = busy(`grade-${q.id}`);
   const draft = `draft-answer-${q.id}`;
@@ -175,6 +192,8 @@ function answerForm(q) {
     oninput: (e) => {
       session.set(draft, e.target.value);
       keep(`/api/questions/${q.id}/draft`, { answer: e.target.value });
+      const old = document.getElementById("run-old");
+      if (old) old.hidden = runs.get(q.id).answer === e.target.value;
       if (e.target.value.trim()) send.removeAttribute("aria-disabled");
       else send.setAttribute("aria-disabled", "true");
     },
@@ -185,10 +204,12 @@ function answerForm(q) {
       } else if (isCode) codeKeys(e);
     },
   }),
-  h("p", { class: "soft", id: "answer-help" }, isCode && "Tab indents. Press Escape, then Tab, to leave the field. ", "Command or Control and Enter submits."),
+  h("p", { class: "soft", id: "answer-help" }, isCode && ["Run uses the given data and compares your result with the model answer. To add an explanation, write it as a comment, or put the code between two lines with ```. ",
+    "Tab indents. Press Escape, then Tab, to leave the field. "], "Command or Control and Enter submits."),
   marking && [h("p", { role: "status" }, "Claude is marking your answer."), actionTime(`grade-${q.id}`)],
   errorNote(`grade-${q.id}`),
-  h("div", { class: "row" }, send, !marking && button("Skip", { id: "skip-question", does: () => next(q.id) })));
+  h("div", { class: "row" }, isCode && !marking && button([icon("play"), "Run"], { id: "run", action: `run-${q.id}`, wait: "Running", does: () => runCode(q) }), send, !marking && button("Skip", { id: "skip-question", does: () => next(q.id) })),
+  errorNote(`run-${q.id}`), isCode && lastRun(q));
 }
 
 /** One mark for each question of the session. */

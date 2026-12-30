@@ -1,6 +1,6 @@
 """Runs the code in answers: SQL in an in-memory SQLite, Python in the macOS sandbox.
 
-The code is written by an AI that read text from outside, so it is not trusted. Each run is a new
+The code is written by an AI that read text from outside, or by the user in practice, so it is not trusted. Each run is a new
 process with an empty temporary folder, no inherited environment and limits on time, memory and output.
 On macOS the sandbox also blocks the network, other programs and all files except Python itself.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import importlib.util
 import json
 import os
 import re
@@ -26,6 +27,8 @@ MEMORY = 256 * 1024 * 1024
 FOLDER = 20 * 1024 * 1024  # bytes that a run may write in its own folder
 PRINTED = 200_000  # bytes, more than this stops the run
 MAX_ROWS = 20
+COMPARED_ROWS = 500  # rows of an SQL result that are given back as values
+PACKAGES = ("numpy", "pandas", "dateutil", "tzdata", "six.py")  # what Python code may import besides the standard library
 MAX_LINES = 40
 MAX_TEXT = 3000
 
@@ -35,6 +38,8 @@ class Result:
     state: str  # "passed", "failed" or "not_run"
     output: str = ""  # what it printed or returned, shortened
     error: str = ""  # why it failed or was not run
+    part: str = ""  # Python: where it failed, "setup", "code" or "check"
+    rows: list[list] | None = None  # SQL: the values of the result
 
 
 # Both programs get their input as JSON on stdin and report on stderr, on lines that start with a
@@ -61,7 +66,17 @@ tell("start")
 
 _PYTHON = _START + """
 import traceback, types
+def packages():
+    sys.path.append(job["packages"])
+    if "pandas" in job["uses"]:
+        # pandas imports ctypes, which is blocked, but needs it only for the clipboard. An empty module is enough.
+        import numpy
+        sys.modules["ctypes"] = types.ModuleType("ctypes")
+        import pandas
+        del sys.modules["ctypes"]
 def main():
+    if job["uses"]:
+        packages()
     module = types.ModuleType("__main__")
     sys.modules["__main__"] = module
     for part in ("setup", "code", "check"):
@@ -72,7 +87,7 @@ def main():
             number = lines[-1] if lines else getattr(exc, "lineno", None) or 0
             source = job[part].splitlines()
             where = f"{part}, line {number}: {source[number - 1].strip()}" if 0 < number <= len(source) else part
-            tell("error", text=f"{type(exc).__name__}: {str(exc)[:500]} ({where[:300]})",
+            tell("error", part=part, text=f"{type(exc).__name__}: {str(exc)[:500]} ({where[:300]})",
                  missing=(exc.name or "") if isinstance(exc, ModuleNotFoundError) else "")
             return
     tell("done")
@@ -115,7 +130,7 @@ def main():
             try:
                 cursor = db.execute(statement)
                 if cursor.description:
-                    rows = cursor.fetchmany(job["rows"] + 1)
+                    rows = cursor.fetchmany(job["compared"] + 1)
                     if part == "code":
                         answer = [c[0] for c in cursor.description], rows
             except (sqlite3.Error, sqlite3.Warning, MemoryError) as exc:
@@ -133,6 +148,9 @@ def main():
             print(" | ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip())
         if len(rows) > job["rows"]:
             print("... more rows")
+        values = [[v if isinstance(v, (int, float)) else cell(v) for v in row] for row in rows]
+        if len(rows) <= job["compared"] and len(json.dumps(values)) < 100_000:
+            tell("rows", rows=values)
         tell("done")
 main()
 """
@@ -142,19 +160,33 @@ async def run_code(language: str, setup: str, code: str, check: str = "") -> Res
     """Run a solution on its example data. SQL gives the rows of its last SELECT, and has no use for `check`."""
     sandboxed = os.access(SANDBOX, os.X_OK)
     if language == "sql":
-        return await _run(_SQL, {"setup": setup, "code": code, "rows": MAX_ROWS}, sandboxed)
+        return await _run(_SQL, {"setup": setup, "code": code, "rows": MAX_ROWS, "compared": COMPARED_ROWS}, sandboxed)
     if language != "python":
         return Result("not_run", error=f"The app can't run {language or 'this'} code.")
     if found := _META.search(f"{setup}\n{code}\n{check}"):
         return Result("failed", error=f"The code uses {found[0]}, which is not allowed in a solution.")
     if not sandboxed:
         return Result("not_run", error="Python code is only run in the macOS sandbox, which this computer doesn't have.")
-    return await _run(_PYTHON, {"setup": setup, "code": code, "check": check}, sandboxed)
+    uses = sorted(set(_IMPORTS.findall(f"{setup}\n{code}\n{check}")))
+    where = _packages() if uses else ""
+    job = {"setup": setup, "code": code, "check": check, "uses": uses if where else [], "packages": where}
+    return await _run(_PYTHON, job, sandboxed)
+
+
+_IMPORTS = re.compile(r"^\s*(?:import|from)\s+(?:numpy\s*(?:as\s+\w+\s*)?,\s*)?(numpy|pandas)\b", re.M)
+
+
+def _packages() -> str:
+    """The folder where numpy and pandas are installed for this app, empty if they are not."""
+    found = [importlib.util.find_spec(name) for name in ("numpy", "pandas")]
+    return os.path.realpath(Path(found[0].origin).parent.parent) if all(found) else ""
 
 
 # With these, code could reach into the test program and report a pass that never happened. No solution needs them.
 _META = re.compile(r"\b(_getframe|_current_frames|currentframe|f_globals|f_back|f_locals|tb_frame|get_objects|get_referrers"
-                   r"|settrace|setprofile|addaudithook|_exit)\b")
+                   r"|settrace|setprofile|addaudithook|_exit"
+                   # These give access to any memory address.
+                   r"|ctypeslib|as_strided|__array_interface__|__array_struct__)\b")
 
 
 class _Stopped(Exception):
@@ -167,7 +199,7 @@ async def _run(program: str, job: dict, sandboxed: bool) -> Result:
     folder = tempfile.mkdtemp(prefix="jd-agent-")
     try:
         process = await asyncio.create_subprocess_exec(
-            *_command(program, folder, sandboxed), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            *_command(program, folder, sandboxed, job.get("packages", "")), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             cwd=folder, env={"HOME": folder, "TMPDIR": folder}, start_new_session=True,
         )
         out, err = bytearray(), bytearray()
@@ -186,11 +218,11 @@ async def _run(program: str, job: dict, sandboxed: bool) -> Result:
     return _result(out.decode(errors="replace"), err.decode(errors="replace"), mark, stopped)
 
 
-def _command(program: str, folder: str, sandboxed: bool) -> list[str]:
+def _command(program: str, folder: str, sandboxed: bool, packages: str = "") -> list[str]:
     python = os.path.realpath(sys._base_executable)
     # -I ignores the environment and user folders, -S leaves out installed packages.
     command = [python, "-I", "-S", "-B", "-X", "utf8", "-c", program]
-    return [SANDBOX, "-p", _profile(python, os.path.realpath(folder)), *command] if sandboxed else command
+    return [SANDBOX, "-p", _profile(python, os.path.realpath(folder), packages), *command] if sandboxed else command
 
 
 async def _follow(process: asyncio.subprocess.Process, data: bytes, out: bytearray, err: bytearray, folder: str) -> None:
@@ -246,10 +278,10 @@ def _result(out: str, err: str, mark: str, stopped: str) -> Result:
         missing = reports["error"].get("missing", "").split(".")[0]
         if missing and missing not in sys.stdlib_module_names:
             return Result("not_run", error=f"needs {missing}")
-        return Result("failed", output, reports["error"]["text"])
+        return Result("failed", output, reports["error"]["text"], reports["error"].get("part", ""))
     if "done" not in reports:
         return Result("failed", output, "The code ended Python before the test was finished.")
-    return Result("passed", output)
+    return Result("passed", output, rows=reports.get("rows", {}).get("rows"))
 
 
 def _shorten(text: str) -> str:
@@ -258,7 +290,7 @@ def _shorten(text: str) -> str:
     return short[:MAX_TEXT] + "\n..." if len(lines) > MAX_LINES or len(short) > MAX_TEXT else short
 
 
-def _profile(python: str, folder: str) -> str:
+def _profile(python: str, folder: str, packages: str = "") -> str:
     """Everything is denied except what Python needs to start, and writing in `folder`."""
     base = os.path.realpath(sys.base_prefix)
     # Homebrew keeps the libraries that Python uses in folders of their own.
@@ -271,6 +303,8 @@ def _profile(python: str, folder: str) -> str:
     def paths(kind: str, names: list[str]) -> str:
         return " ".join(f"({kind} {json.dumps(name, ensure_ascii=False)})" for name in names)
 
+    extra = f"""(allow file-read-metadata {paths("path-ancestors", [packages])})
+(allow file-read* {paths("literal", [packages])} {paths("subpath", [f"{packages}/{name}" for name in PACKAGES])})""" if packages else ""
     return f"""(version 1)
 (deny default)
 (allow process-exec {paths("literal", [python])} {paths("subpath", [app])})
@@ -279,6 +313,7 @@ def _profile(python: str, folder: str) -> str:
 (allow file-read-metadata {paths("path-ancestors", [python, base, folder, *system])})
 (allow file-read* (literal "/") {paths("literal", [python, "/dev/null", "/dev/urandom"])} {paths("subpath", [*code, *brew, *system])})
 (deny file-read* (regex #"/(site|dist)-packages(/|$)"))
+{extra}
 (allow file-read* file-write* {paths("subpath", [folder])})
 ; With ctypes or a library of its own, code can read the environment of other programs, which may hold keys.
 (deny file-read* (regex #"/_ctypes[^/]*$"))

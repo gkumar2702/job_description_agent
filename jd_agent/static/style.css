@@ -188,6 +188,9 @@ input[type="radio"], input[type="checkbox"] { flex: none; width: 1.1rem; height:
 .drop input { max-width: 24rem; }
 .drop.over { border-color: var(--accent); background: var(--wash); }
 .error { color: var(--no); font-weight: 550; }
+#run-result, .run { display: grid; gap: .5rem; min-width: 0; }
+#run-result { padding-top: .9rem; border-top: 1px solid var(--rule); }
+.run-error { font-family: var(--mono); font-size: .8125rem; overflow-wrap: anywhere; }
 dialog { max-width: min(30rem, calc(100vw - 2rem)); padding: 1.5rem; border: 1px solid var(--rule); border-radius: 14px; background: var(--paper); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog p { margin: .75rem 0 1.25rem; }

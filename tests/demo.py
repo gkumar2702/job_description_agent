@@ -140,11 +140,13 @@ def bank_questions() -> list[Question]:
             language="python", tested="tested", mark="yes", hint="`dict.get` has a second argument.",
             code="def total_by_customer(rows):\n    totals = {}\n    for customer, amount in rows:\n        totals[customer] = totals.get(customer, 0) + amount\n    return totals\n\nprint(total_by_customer([(10, 500), (11, 250), (10, 700)]))",
             check="assert total_by_customer([]) == {}", output="{10: 1200, 11: 250}"),
-        ask("python", "pandas", "medium", "Add a 7-day moving average of the failed payments for each country.",
+        ask("python", "pandas", "medium", "Write `add_average(df)`. It adds a column `average`: the 7-day moving average of `failed` for each country, sorted by day.",
             "Sort by date, group by country and use `rolling` within each group. `transform` keeps the original index.",
-            ["Groups before the rolling window", "Sorts by date"], ["R2", "R7"], language="python", tested="not_tested",
-            test_note="pandas is not available where the code is run.", mark="no",
-            code='df = df.sort_values("day")\ndf["average"] = df.groupby("country")["failed"].transform(lambda s: s.rolling(7, min_periods=1).mean())'),
+            ["Groups before the rolling window", "Sorts by date"], ["R2", "R7"], language="python", tested="tested", mark="no",
+            setup='import pandas as pd\n\ndf = pd.DataFrame({"country": ["IN", "IN", "UK"], "day": ["2026-01-02", "2026-01-01", "2026-01-01"], "failed": [6, 2, 5]})',
+            code='def add_average(df):\n    df = df.sort_values("day")\n    df["average"] = df.groupby("country")["failed"].transform(lambda s: s.rolling(7, min_periods=1).mean())\n    return df',
+            check='result = add_average(df)\nassert sorted(result["average"].tolist()) == [2, 4, 5]\nprint(result.to_string(index=False))',
+            output="country        day  failed  average\n     IN 2026-01-01       2      2.0\n     UK 2026-01-01       5      5.0\n     IN 2026-01-02       6      4.0"),
         ask("python", "Generators", "medium", "When do you use a generator and not a list?",
             "A generator gives one value at a time, so a large file doesn't have to fit into memory. It can be read only once.",
             ["Names memory", "Says that it can be read once"], ["R2"]),
@@ -296,11 +298,11 @@ async def fake_questions(job, rounds, count, llm, progress, existing=(), researc
             for n in range(count - 1)]  # one fewer, so that the page shows the remark about it
 
 
-async def fake_grade(question, answer, llm) -> Attempt:
+async def fake_grade(question, answer, llm, run=None) -> Attempt:
     await asyncio.sleep(3 * STEP)
     if "error" in answer:
         raise Problem("Claude didn't answer. Try again.")
-    return invented_marking(question, answer)
+    return invented_marking(question, answer).model_copy(update={"run": run})
 
 
 async def fake_research(company, role, llm, progress) -> Research:

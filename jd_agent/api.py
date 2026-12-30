@@ -19,7 +19,7 @@ from pydantic import Field, StringConstraints, field_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import __version__, export, extract, practice, questions, reader, research, resume
+from . import __version__, export, extract, practice, questions, reader, research, resume, try_code
 from .config import Settings
 from .gmail import Gmail
 from .llm import LLM, Claude
@@ -423,10 +423,20 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
     @app.post("/api/questions/{question_id}/answer")
     async def answer(question_id: str, body: Answer) -> dict:
         job_id, question = get_question(question_id)
-        attempt = await practice.grade(question, body.answer, quick)
+        run = await try_code.try_code(question, body.answer) if question.language and body.answer.strip() else None
+        attempt = await practice.grade(question, body.answer, quick, None if run and try_code.is_explanation(run) else run)
         get_question(question_id)  # it can be deleted while Claude reads the answer
         store.add_attempt(attempt)
         return {"attempt": attempt.model_dump(mode="json"), **view(job_id)}
+
+    @app.post("/api/questions/{question_id}/run")
+    async def run(question_id: str, body: Draft) -> dict:
+        _, question = get_question(question_id)
+        if not question.language:
+            raise Problem("This question has no code.")
+        if not body.answer.strip():
+            raise Problem("Write some code first.")
+        return (await try_code.try_code(question, body.answer)).model_dump(mode="json")
 
     # Kept without an answer: the page saves these while the user works.
 

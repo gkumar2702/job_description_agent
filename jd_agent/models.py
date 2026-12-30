@@ -112,6 +112,16 @@ class Question(BaseModel):
     mark: Mark = ""
 
 
+class Run(BaseModel):
+    """What happened when the code of an answer was run."""
+
+    state: Literal["passed", "failed", "not_run"]  # passed: it ran to the end
+    output: str = ""
+    error: str = ""
+    verdict: Literal["", "right", "order", "wrong"] = ""  # against the model answer, empty when it can't be compared
+    note: str = ""  # the verdict in words
+
+
 class Attempt(BaseModel):
     """One answer the user gave in practice mode."""
 
@@ -125,6 +135,7 @@ class Attempt(BaseModel):
     missing: list[str] = Field(default_factory=list)  # taken from Question.points, some with "(partly covered)"
     mistakes: list[str] = Field(default_factory=list)  # wrong statements in the answer
     feedback: str = ""
+    run: Run | None = None  # for answers with code
 
 
 class Practice(BaseModel):
