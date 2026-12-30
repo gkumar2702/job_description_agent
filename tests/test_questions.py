@@ -73,7 +73,7 @@ class Model:
 
 
 async def run(model: Model, job, rounds=("case",), count=3, **more):
-    return await write_questions(job, list(rounds), count, model.llm, more.pop("progress", Progress()), **more)
+    return (await write_questions(job, list(rounds), count, model.llm, more.pop("progress", Progress()), **more))[0]
 
 
 def words(result) -> set[str]:
@@ -270,3 +270,10 @@ async def test_the_reviewer_decides_the_difficulty(job):
     model = Model([topic(i) for i in range(4)])
     model.judged = "hard"
     assert {q.difficulty for q in await run(model, job)} == {"hard"}
+
+
+async def test_the_usage_limit_ends_the_work_and_is_reported(job):
+    model = Model([topic(i) for i in range(12)], write=lambda name: Problem("The limit was reached.", stop=True) if name == WORDS[1] else {})
+    done, problem = await write_questions(job, ["case"], 10, model.llm, Progress())
+    assert 0 < len(done) < 10 and "limit" in str(problem)
+    assert len(model.calls("_Drafts")) == 2  # nothing is written again

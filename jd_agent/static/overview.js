@@ -13,8 +13,9 @@ import { compareResume, statusLabel } from "./resume.js";
 const RUN = {
   details: ["read-again", readDetails], research: ["research", searchCompany], resume: ["compare", compareResume],
   practice: ["start", () => startPractice()], weak: ["start", () => startPractice({ which: "weak" })], new: ["start", () => startPractice({ which: "new" })],
+  todo: ["start", () => startPractice({ which: "todo" })],
 };
-const LABELS = { details: "Read the details", research: "Search the company", resume: "Compare now", practice: "Start practice", weak: "Start", new: "Start" };
+const LABELS = { details: "Read the details", research: "Search the company", resume: "Compare now", practice: "Start practice", weak: "Start", new: "Start", todo: "Start" };
 
 function next() {
   const step = nextStep(app.view);

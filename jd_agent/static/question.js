@@ -51,7 +51,7 @@ const VERDICTS = { right: ["yes", "Correct for the given data"], order: ["partly
 export function runResult(run) {
   const [kind, title] = VERDICTS[run.verdict] ?? { passed: ["yes", "It ran"], failed: ["no", "It did not run to the end"], not_run: ["partly", "It could not be run"] }[run.state];
   return h("div", { class: "run" }, h("p", { class: `label mark-${kind}` }, icon(kind), title),
-    run.note && h("p", null, run.note), run.error && h("p", { class: "run-error" }, run.error),
+    run.note && h("p", null, run.note), run.warning && h("p", { class: "note" }, run.warning), run.error && h("p", { class: "run-error" }, run.error),
     run.output ? code(run.output, "Your output") : run.state === "passed" && h("p", { class: "soft" }, "It printed nothing."));
 }
 

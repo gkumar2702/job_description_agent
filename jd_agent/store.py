@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import threading
 from collections.abc import Iterable
+from contextlib import closing
+from datetime import date
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -13,7 +16,9 @@ from pydantic import BaseModel
 
 from .models import Attempt, Job, Mark, Practice, Question, Research, Resume, ResumeMatch, Task, now
 
+log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
+BACKUPS = 7  # days
 TABLES = """
 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS questions (
@@ -40,14 +45,46 @@ class Store:
         if str(path) != ":memory:":
             os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
             os.chmod(path, 0o600)
+        self._backups = None if str(path) == ":memory:" else Path(path).parent / "backups"
         self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self._lock = threading.RLock()
+        self._backed_up = ""
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.execute("PRAGMA secure_delete = ON")
+        self._back_up()  # before this version changes anything
         self._db.executescript(TABLES)
 
     def close(self) -> None:
         self._db.close()
+
+    def _back_up(self) -> None:
+        """Copy the file once a day, before the first change of that day, and keep the last copies."""
+        today = f"jobs-{date.today().isoformat()}.db"
+        if not self._backups or self._backed_up == today:
+            return
+        self._backed_up = today
+        new, part = self._backups / today, self._backups / "part"
+        try:
+            if new.exists() or not self._db.execute("SELECT 1 FROM sqlite_master").fetchone():
+                return
+            self._backups.mkdir(mode=0o700, exist_ok=True)
+            part.unlink(missing_ok=True)
+            os.close(os.open(part, os.O_CREAT | os.O_WRONLY, 0o600))
+            with closing(sqlite3.connect(part)) as copy:
+                self._db.backup(copy)
+            part.replace(new)
+            for old in self._copies()[:-BACKUPS]:
+                old.unlink()
+        except (OSError, sqlite3.Error) as exc:  # the app is still usable
+            log.warning("no backup was made: %s", exc)
+
+    def _copies(self) -> list[Path]:
+        return sorted(self._backups.glob("jobs-????-??-??.db")) if self._backups else []
+
+    def last_backup(self) -> str | None:
+        """The day of the newest copy."""
+        copies = self._copies()
+        return copies[-1].stem.removeprefix("jobs-") if copies else None
 
     def _all(self, sql: str, *values: Any) -> list[tuple]:
         with self._lock:
@@ -56,6 +93,7 @@ class Store:
     def _write(self, statements: Iterable[tuple[str, tuple]]) -> int:
         """Run all statements or none. Returns the number of rows the last one changed."""
         with self._lock:
+            self._back_up()
             self._db.execute("BEGIN IMMEDIATE")
             try:
                 count = 0

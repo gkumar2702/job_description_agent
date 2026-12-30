@@ -8,7 +8,7 @@ import { answerPart, covers, earlier, given, outcome, questionHead, runResult, s
 
 // One practice session: `queue` is the order it started with, `at` the open question,
 // `shown` the attempt whose result is on the page for each question.
-const EMPTY = { round: "", which: "", queue: [], at: "", shown: {} };
+const EMPTY = { round: "", which: "", size: 0, queue: [], at: "", shown: {} };
 const key = () => `practice-${app.view.job.id}`;
 const load = () => ({ ...EMPTY, ...(session.get(key()) ?? app.view.practice) });
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -22,18 +22,24 @@ function save(run, id = app.view.job.id) {
 const draftOf = (q) => session.get(`draft-answer-${q.id}`) ?? app.view.drafts[q.id] ?? "";
 const exists = (id) => app.view.questions.some((q) => q.id === id);
 
-const WHICH = { "": ["All questions", () => true], weak: ["Weak ones", (q) => q.mark === "no" || q.mark === "partly"], new: ["Not answered", (q) => !q.mark] };
+const WHICH = { "": ["All", () => true], weak: ["Weak", (q) => q.mark === "no" || q.mark === "partly"], new: ["New", (q) => !q.mark], todo: ["Weak and new", (q) => q.mark !== "yes"] };
+const SIZES = [5, 10, 20];
 
 function newQueue(round, which = "") {
   const fits = new Set(app.view.questions.filter((q) => (!round || q.round === round) && WHICH[which][1](q)).map((q) => q.id));
-  return app.view.practice_order.filter((id) => fits.has(id));
+  const ids = app.view.practice_order.filter((id) => fits.has(id));
+  if (which !== "todo") return ids;
+  // In turn, so that a short practice has both.
+  const fresh = new Set(app.view.questions.filter((q) => !q.mark).map((q) => q.id));
+  const [weak, unseen] = [ids.filter((id) => !fresh.has(id)), ids.filter((id) => fresh.has(id))];
+  return ids.flatMap((_, n) => [weak[n], unseen[n]]).filter(Boolean);
 }
 
 const open = (id) => app.goTo(id ? `${jobLink("practice")}/${id}` : jobLink("practice"));
 
-export function startPractice({ round = "", which = "", queue = newQueue(round, which) } = {}) {
+export function startPractice({ round = "", which = "", size = 0, queue = newQueue(round, which) } = {}) {
   if (!queue.length) return;
-  save({ ...EMPTY, round, which, queue, at: queue[0] });
+  save({ ...EMPTY, round, which, size, queue: size ? queue.slice(0, size) : queue, at: queue[0] });
   open(queue[0]);
 }
 
@@ -68,7 +74,7 @@ function finished(run) {
         h("a", { id: `again-${q.id}`, href: `${jobLink("practice")}/${q.id}` }, inline(q.question)), h("span", { class: "soft" }, `${attempt.score} of 100`))))],
     h("div", { class: "row" },
       weak.length > 0 && button(`Practise ${plural(weak.length, "weak question")} again`, { id: "practice-weak", kind: "main", does: () => startPractice({ queue: weak }) }),
-      button("Close this summary", { id: "practice-close", kind: weak.length ? "quiet" : "", does: () => { save({ ...EMPTY, round: run.round }); app.refresh(); } })));
+      button("Close this summary", { id: "practice-close", kind: weak.length ? "quiet" : "", does: () => { save({ ...EMPTY, round: run.round, size: run.size }); app.refresh(); } })));
 }
 
 function overview() {
@@ -80,6 +86,7 @@ function overview() {
   const inRound = (r) => questions.filter((q) => !r || q.round === r);
   const which = newQueue(round, run.which).length ? run.which : "";
   const total = newQueue(round, which).length;
+  const size = run.size < total ? run.size : 0;
   const choose = (change) => () => { save({ ...run, ...change }); app.refresh(); };
   const recent = attempts.toReversed().slice(0, 8);
   const asked = new Map(questions.map((q) => [q.id, q]));
@@ -98,9 +105,11 @@ function overview() {
         })),
         h("fieldset", { class: "segments" }, h("legend", null, "Questions"), Object.entries(WHICH).map(([id, [name]]) => {
           const count = newQueue(round, id).length;
-          return h("label", null, h("input", { type: "radio", name: "which", id: `practice-which-${id || "all"}`, checked: id === which, disabled: !count, onchange: choose({ which: id }) }), `${name} (${count})`);
+          return h("label", null, h("input", { type: "radio", name: "which", id: `practice-which-${id || "all"}`, checked: id === which, disabled: !count, onchange: choose({ which: id }) }), `${name} ${count}`);
         })),
-        h("div", null, button(`Start with ${plural(total, "question")}`, { id: "practice-start", kind: going ? "" : "main", does: () => startPractice({ round, which }) }))),
+        total > SIZES[0] && h("fieldset", { class: "segments" }, h("legend", null, "How many"), [...SIZES.filter((n) => n < total), 0].map((n) =>
+          h("label", null, h("input", { type: "radio", name: "size", id: `practice-size-${n || "all"}`, checked: n === size, onchange: choose({ size: n }) }), n || `All ${total}`))),
+        h("div", null, button(`Start with ${plural(size || total, "question")}`, { id: "practice-start", kind: going ? "" : "main", does: () => startPractice({ round, which, size }) }))),
       h("section", { class: "card" }, h("h2", null, "Your last answers"),
         recent.length ? h("ul", { class: "plain lines" }, recent.map((a) => h("li", { class: "result-row" }, markIcon(a.mark), h("span", { class: "unseen" }, MARKS[a.mark]),
           h("a", { id: `last-${a.id}`, href: `${jobLink("questions")}/${a.question_id}` }, inline(asked.get(a.question_id)?.question ?? "")),
@@ -200,12 +209,13 @@ function answerForm(q) {
     onkeydown: (e) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        e.target.form.requestSubmit();
+        if (!isCode || e.shiftKey) e.target.form.requestSubmit();
+        else if (!e.repeat) document.getElementById("run")?.click();
       } else if (isCode) codeKeys(e);
     },
   }),
   h("p", { class: "soft", id: "answer-help" }, isCode && ["Run uses the given data and compares your result with the model answer. To add an explanation, write it as a comment, or put the code between two lines with ```. ",
-    "Tab indents. Press Escape, then Tab, to leave the field. "], "Command or Control and Enter submits."),
+    "Tab indents. Press Escape, then Tab, to leave the field. ", "⌘ or Ctrl + Enter runs the code, with Shift it submits the answer."], !isCode && "⌘ or Ctrl + Enter submits."),
   marking && [h("p", { role: "status" }, "Claude is marking your answer."), actionTime(`grade-${q.id}`)],
   errorNote(`grade-${q.id}`),
   h("div", { class: "row" }, isCode && !marking && button([icon("play"), "Run"], { id: "run", action: `run-${q.id}`, wait: "Running", does: () => runCode(q) }), send, !marking && button("Skip", { id: "skip-question", does: () => next(q.id) })),

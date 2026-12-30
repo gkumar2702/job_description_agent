@@ -29,7 +29,7 @@ The pictures show invented data.
    ![The question list with one open question](docs/questions.png)
 
 4. **Add your resume** and compare it with the job. One resume is used for all jobs.
-5. **Practise** all questions, one round, or only the weak or unanswered ones. For SQL and Python, **Run** runs your code on the given data and compares the result with the model answer before you submit. Each answer gets a score, the points you covered and missed, and a model answer.
+5. **Practise** all questions, one round, or only the weak or unanswered ones, and choose how many. For SQL and Python, **Run** runs your code on the given data and compares the result with the model answer before you submit. It also warns when PostgreSQL would reject a query that SQLite accepts. Each answer gets a score, the points you covered and missed, and a model answer.
 
    ![A marked practice answer](docs/practice.png)
 
@@ -84,6 +84,7 @@ Answers can still be wrong. Check anything you plan to say in an interview.
 ## Your data
 
 - Jobs, answers (also unfinished ones), your resume and the Google sign-in are saved in `~/.jd-agent`, readable only by your user account. Delete that folder to remove everything.
+- The app copies the database once a day to `~/.jd-agent/backups` and keeps the last 7 copies. What you delete stays in these copies until they are replaced. To go back to one, stop the app and copy it over `~/.jd-agent/jobs.db`.
 - Job descriptions, your practice answers and your resume are sent to Claude. Web searches contain only the company name and the role.
 - The page is available only on this computer. It has no password, so other people who are logged in to the same computer could open it while the app runs.
 - Text from emails and files is treated as untrusted. Claude gets no tools while it reads them.
@@ -110,7 +111,7 @@ Answers can still be wrong. Check anything you plan to say in an interview.
 | `mailbox.py`, `gmail.py` | job emails through Claude's Gmail connection, or directly from Google |
 | `extract.py` | text to checked details |
 | `questions.py`, `code_check.py` | questions, second check, running code |
-| `try_code.py` | running and comparing the user's code |
+| `try_code.py`, `sql_notes.py` | running and comparing the user's code, SQL that PostgreSQL would reject |
 | `practice.py`, `resume.py`, `research.py` | marking, resume match, company research |
 | `export.py` | Markdown and PDF |
 | `llm.py` | calls to the `claude` command |

@@ -34,7 +34,7 @@ def client(settings, job, question, monkeypatch):
         return job.details.model_copy(deep=True)
 
     async def write(job, rounds, count, llm, progress, existing=(), research=None):
-        return [question.model_copy(update={"id": f"q{len(existing) + n}{time.monotonic_ns()}"}) for n in range(2)]
+        return [question.model_copy(update={"id": f"q{len(existing) + n}{time.monotonic_ns()}"}) for n in range(2)], None
 
     async def grade(question, answer, llm, run=None):
         return Attempt(question_id=question.id, answer=answer, mark="partly", score=50, run=run)
@@ -243,7 +243,7 @@ def test_a_draft_is_kept_until_it_is_submitted(client, job_id, question_id):
 def test_a_practice_session_is_kept(client, job_id, question_id):
     path = f"/api/jobs/{job_id}/practice"
     assert client.get(f"/api/jobs/{job_id}").json()["practice"] is None
-    session = {"round": "sql", "which": "weak", "queue": [question_id], "at": question_id, "shown": {question_id: "a1"}, "ended": False}
+    session = {"round": "sql", "which": "todo", "size": 5, "queue": [question_id], "at": question_id, "shown": {question_id: "a1"}, "ended": False}
     assert client.put(path, json=session).status_code == 204
     assert client.get(f"/api/jobs/{job_id}").json()["practice"] == session
     assert client.put(path, json={"queue": ["<b>"]}).status_code == 422
@@ -273,3 +273,13 @@ def test_check_again_looks_at_gmail_once_more(settings):
         mail.checked = False
         assert client.get("/api/state").json()["gmail"]["connected"] is False and not mail.checked
         assert client.get("/api/state?check=true").status_code == 200 and mail.checked
+
+
+def test_the_usage_limit_is_named_when_questions_are_missing(client, job_id, question, monkeypatch):
+    async def limited(*args, **kwargs):
+        return [question], Problem("Claude's usage limit was reached. Resets 9pm.", stop=True)
+
+    monkeypatch.setattr(api.questions, "write_questions", limited)
+    client.post(f"/api/jobs/{job_id}/questions", json={"rounds": ["sql"], "count": 10})
+    task = next(t for t in wait(client, job_id)["tasks"] if t["kind"] == "questions")
+    assert task["message"].startswith("1 of 10 questions were written. The others are missing because of this problem: Claude's usage limit was reached. Resets 9pm.")

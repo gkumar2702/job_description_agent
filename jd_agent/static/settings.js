@@ -1,6 +1,6 @@
 // Settings and the state of the things this app needs.
 import { act, app, button, errorNote, get } from "./app.js";
-import { external, h } from "./dom.js";
+import { day, external, h } from "./dom.js";
 import { icon } from "./icons.js";
 import { inline } from "./markdown.js";
 import { resumeBox } from "./resume.js";
@@ -77,6 +77,9 @@ export function settingsPage() {
           : h("p", null, "Connected through your Claude account. Claude sees the emails that the app lists or opens. Each search uses a little of your Claude plan."),
         h("p", { class: "soft" }, "The app only searches and reads email. It never sends, changes or deletes any."))
       : gmailSteps())),
-    h("div", { class: "stack" }, section("Resume", resume, resumeBox()), section("Appearance", undefined, appearance()))),
+    h("div", { class: "stack" }, section("Resume", resume, resumeBox()), section("Backup", undefined, h("div", { class: "stack" },
+      h("p", null, app.state.backup ? `Last backup: ${day(app.state.backup)}.` : "The first backup is made tomorrow, or when you next start the app."),
+      h("p", { class: "soft" }, "The app copies your jobs, answers and resume once a day to ", h("code", null, "~/.jd-agent/backups"), " and keeps the last 7 copies. What you delete stays in these copies until they are replaced."))),
+      section("Appearance", undefined, appearance()))),
     h("p", { class: "soft" }, `JD Agent ${version}`));
 }

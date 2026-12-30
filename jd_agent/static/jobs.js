@@ -22,7 +22,7 @@ async function remove(job) {
   const yes = await confirmDialog({
     title: `Delete “${job.title}”?`,
     text: `This deletes the job description, its details, ${job.view.questions.length ? `${plural(job.view.questions.length, "question")} with marks and practice answers, ` : ""}`
-      + "the company search and the resume comparison. It can't be undone.",
+      + "the company search and the resume comparison. It can't be undone on this page. The daily backups keep a copy for a few days.",
     yes: "Delete the job",
   });
   if (!yes) return;
