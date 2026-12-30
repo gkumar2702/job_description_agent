@@ -170,8 +170,9 @@ extra care: go through it by hand.
 
 
 async def write_questions(job: Job, rounds: list[Round], count: int, llm: LLM, progress: Progress,
-                          existing: Sequence[Question] = (), research: Research | None = None) -> list[Question]:
-    """Return up to `count` checked questions that don't repeat `existing`. Raises Problem when none could be written."""
+                          existing: Sequence[Question] = (), research: Research | None = None) -> tuple[list[Question], Problem | None]:
+    """Up to `count` checked questions that don't repeat `existing`, and what stopped Claude if some are missing.
+    Raises Problem when none could be written."""
     if not job.details:
         raise Problem("The job details are missing. Read the job description first, then write questions.")
     if not rounds or count < 1:
@@ -181,7 +182,7 @@ async def write_questions(job: Job, rounds: list[Round], count: int, llm: LLM, p
     writer = _Writer(job, llm, progress, existing)
     progress("Writing questions", 0, len(topics))
     await writer.write(topics)
-    if writer.failed:
+    if writer.failed and not (writer.problem and writer.problem.stop):
         again = _replacements(writer.failed, spares, _musts(job))
         progress("Replacing questions that did not pass", len(writer.accepted), count)
         writer.failed = []
@@ -189,7 +190,8 @@ async def write_questions(job: Job, rounds: list[Round], count: int, llm: LLM, p
     if not writer.accepted:
         raise writer.problem or Problem("No question passed the checks. Try again, or choose other rounds.")
     order = list(ROUNDS)
-    return sorted(writer.accepted, key=lambda q: (order.index(q.round), DIFFICULTIES.index(q.difficulty)))
+    done = sorted(writer.accepted, key=lambda q: (order.index(q.round), DIFFICULTIES.index(q.difficulty)))
+    return done, writer.problem if len(done) < count else None
 
 
 # Planning
@@ -214,7 +216,9 @@ async def _plan(job: Job, rounds: list[Round], count: int, llm: LLM, existing: S
         retry = f"{prompt}\n\nAn earlier plan had these faults. Avoid them.\n{document('\n'.join(best[2]), 'faults')}"
         try:
             second = _choose(await llm.ask(PLAN, retry, _Plan), job, rounds, count, existing)
-        except Problem:
+        except Problem as exc:
+            if exc.stop:
+                raise
             second = best  # the first plan has faults but can be used
         best = min(best, second, key=lambda choice: (count - len(choice[0]), len(choice[2])))
         log.info("the plan has %d faults left", len(best[2]))
@@ -305,11 +309,16 @@ class _Writer:
             if passed:
                 await self._review(topics, passed)
         except Problem as exc:  # the other batches go on
-            self.problem = self.problem or exc
+            self._note(exc)
             log.warning("a batch of %d questions failed", len(topics))
             done = {id(t) for t, _ in self.failed}
             self.failed += [(t, "") for t in topics if id(t) not in done]
         self._step(checked=len(topics))
+
+    def _note(self, problem: Problem) -> None:
+        """Keep the first problem, or the one that stops everything."""
+        if not self.problem or (problem.stop and not self.problem.stop):
+            self.problem = problem
 
     def _step(self, written: int = 0, checked: int = 0) -> None:
         self.checked += checked
@@ -331,7 +340,7 @@ class _Writer:
             try:
                 answer = await self.llm.ask(WRITE + FIX, f"{prompt}\n\n{document(errors, 'questions with an error')}", _Drafts)
             except Problem as exc:  # keep the ones that were right the first time
-                self.problem = self.problem or exc
+                self._note(exc)
             else:
                 fixed = {n: d for n, d in _by_number(answer.questions).items() if n in wrong}
                 better, still = await self._run(topics, fixed, list(wrong))

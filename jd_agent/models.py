@@ -20,6 +20,10 @@ def new_id() -> str:
 class Problem(Exception):
     """Something the user can understand and act on. The text is shown on the page."""
 
+    def __init__(self, text: str, stop: bool = False) -> None:
+        super().__init__(text)
+        self.stop = stop  # other calls to Claude would fail for the same reason, for example at the usage limit
+
 
 Round = Literal["recruiter", "sql", "python", "ml_stats", "ai", "case", "behavioural", "hiring_manager"]
 ROUNDS: dict[str, str] = {
@@ -120,6 +124,7 @@ class Run(BaseModel):
     error: str = ""
     verdict: Literal["", "right", "order", "wrong"] = ""  # against the model answer, empty when it can't be compared
     note: str = ""  # the verdict in words
+    warning: str = ""  # what another database would not accept
 
 
 class Attempt(BaseModel):
@@ -144,7 +149,8 @@ class Practice(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     round: Round | Literal[""] = ""  # what was chosen, empty for all rounds
-    which: Literal["", "weak", "new"] = ""
+    which: Literal["", "weak", "new", "todo"] = ""  # todo: weak and new ones in turn
+    size: int = Field(default=0, ge=0, le=5000)  # how many questions, 0 for all
     queue: list[Id] = Field(default_factory=list, max_length=5000)  # question ids in the order of this session
     at: Id | Literal[""] = ""  # the open question
     shown: dict[Id, Id] = Field(default_factory=dict, max_length=5000)  # question id -> the attempt whose result is shown

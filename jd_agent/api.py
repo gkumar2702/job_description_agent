@@ -117,9 +117,10 @@ def change_requirements(job: Job, wanted: list[RequirementEdit]) -> bool:
     return True
 
 
-def _result(written: int, wanted: int, job: Job, asked: list[Question]) -> str:
+def _result(written: int, wanted: int, problem: Problem | None, job: Job, asked: list[Question]) -> str:
     """What the user should know about finished questions."""
-    notes = [f"{written} of {wanted} questions were written. The others did not pass the checks."] if written < wanted else []
+    why = f"The others are missing because of this problem: {problem}" if problem else "The others did not pass the checks."
+    notes = [f"{written} of {wanted} questions were written. {why}"] if written < wanted else []
     covered = {i for q in asked for i in q.requirement_ids}
     if missing := [r.text for r in job.details.requirements if r.kind == "must" and r.id not in covered]:
         notes.append(f"No question covers: {'; '.join(missing)}.")
@@ -287,6 +288,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
             "version": __version__, "rounds": ROUNDS, "model": settings.model,
             "claude": await model.status(),
             "gmail": mail.status(),
+            "backup": store.last_backup(),
             "resume": {"name": saved.name, "added_at": saved.added_at, "characters": len(saved.text)} if saved else None,
         }
 
@@ -361,11 +363,11 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
 
         async def work(progress: Progress) -> str:
             existing = [] if body.replace else store.questions(job_id)
-            new = await questions.write_questions(job, body.rounds, body.count, model, progress, existing, store.research(job_id))
+            new, problem = await questions.write_questions(job, body.rounds, body.count, model, progress, existing, store.research(job_id))
             if not (fresh := store.job(job_id)):
                 return ""
             store.add_questions(job_id, new, body.replace)
-            return _result(len(new), body.count, fresh, store.questions(job_id))
+            return _result(len(new), body.count, problem, fresh, store.questions(job_id))
 
         tasks.start(job_id, "questions", work)
         return view(job_id)
@@ -430,7 +432,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
     async def answer(question_id: str, body: Answer) -> dict:
         job_id, question = get_question(question_id)
         run = await try_code.try_code(question, body.answer) if question.language and body.answer.strip() else None
-        attempt = await practice.grade(question, body.answer, quick, None if run and try_code.is_explanation(run) else run)
+        attempt = await practice.grade(question, body.answer, quick, None if run and try_code.is_explanation(run, question.language, body.answer) else run)
         get_question(question_id)  # it can be deleted while Claude reads the answer
         store.add_attempt(attempt)
         return {"attempt": attempt.model_dump(mode="json"), **view(job_id)}

@@ -284,7 +284,7 @@ WIDE = {  # an output that is wider than the page
 }
 
 
-async def fake_questions(job, rounds, count, llm, progress, existing=(), research=None) -> list[Question]:
+async def fake_questions(job, rounds, count, llm, progress, existing=(), research=None) -> tuple[list[Question], None]:
     if rounds == ["hiring_manager"]:
         progress("Writing questions")
         await asyncio.sleep(2 * STEP)
@@ -295,7 +295,7 @@ async def fake_questions(job, rounds, count, llm, progress, existing=(), researc
     return [Question(round=rounds[n % len(rounds)], topic="Invented topic", difficulty=("easy", "medium", "hard")[n % 3],
                      question=f"Invented question {len(existing) + n + 1} for the round “{ROUNDS[rounds[n % len(rounds)]]}”?",
                      answer="An invented answer.", points=["An invented point"], **(WIDE if n == 0 else {}))
-            for n in range(count - 1)]  # one fewer, so that the page shows the remark about it
+            for n in range(count - 1)], None  # one fewer, so that the page shows the remark about it
 
 
 async def fake_grade(question, answer, llm, run=None) -> Attempt:

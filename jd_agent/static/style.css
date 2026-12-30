@@ -203,7 +203,7 @@ input[type="radio"], input[type="checkbox"] { flex: none; width: 1.1rem; height:
 .options .figure { flex: 0 0 7.5rem; }
 .segments { display: flex; flex-wrap: wrap; gap: .35rem; }
 .segments legend { float: left; width: 100%; }
-.segments :is(label, a) { display: inline-flex; align-items: center; gap: .5rem; min-height: 40px; padding: .35rem .85rem; border: 1px solid var(--rule); border-radius: 8px; color: var(--ink); font-weight: 500; text-decoration: none; cursor: pointer; }
+.segments :is(label, a) { display: inline-flex; align-items: center; gap: .45rem; min-height: 40px; padding: .35rem .7rem; border: 1px solid var(--rule); border-radius: 8px; color: var(--ink); font-weight: 500; text-decoration: none; cursor: pointer; }
 .segments :is(label, a):hover { border-color: var(--edge); }
 .segments :is(label:has(:checked), a[aria-current]) { border-color: var(--accent); background: var(--wash); font-weight: 600; }
 .segments label:has(:disabled) { color: var(--soft); cursor: default; }

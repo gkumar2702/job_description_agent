@@ -126,6 +126,10 @@ export function nextStep(view) {
   if (!counts.answered) {
     return { part: "practice", run: "practice", title: "Start practice", why: `You answer ${plural(counts.all, "question")} one at a time, and Claude marks each answer.` };
   }
+  if (soon && counts.weak && counts[""]) {
+    return { part: "practice", run: "todo", title: `Practise ${counts.weak} weak and ${plural(counts[""], "new question")}`,
+      why: `The interview is ${daysText(job.interview_date)}. Weak questions and ones you have not answered come in turn.` };
+  }
   if (counts.weak) {
     const rest = counts[""] ? `, and ${counts[""]} not answered yet` : "";
     return { part: "practice", run: "weak", title: `Practise ${plural(counts.weak, "weak question")}`, why: `${counts.no} marked “Didn't know” and ${counts.partly} “Partly”${rest}.` };

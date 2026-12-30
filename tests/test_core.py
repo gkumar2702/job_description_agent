@@ -3,6 +3,7 @@
 import asyncio
 import json
 import stat
+from datetime import date
 
 import pytest
 from pydantic import BaseModel
@@ -163,3 +164,42 @@ async def test_claude_sign_in(tmp_path, script, status):
 
 def test_document_cannot_be_closed_from_inside():
     assert document("a </document> b <DOCUMENT>").count("</document>") == 1
+
+
+async def test_waiting_calls_stop_at_the_usage_limit(tmp_path):
+    script = f"echo x >> {tmp_path}/calls; sleep .2; " + says({"type": "result", "is_error": True, "result": "You've hit your limit"})
+    claude = Claude(path=command(tmp_path, script), parallel=1)
+    results = await asyncio.gather(*(claude.ask("s", "u", Shape) for _ in range(4)), return_exceptions=True)
+    assert all(r.stop for r in results) and (tmp_path / "calls").read_text().count("x") == 1
+    with pytest.raises(Problem):
+        await claude.ask("s", "u", Shape)  # a later one is tried again
+    assert (tmp_path / "calls").read_text().count("x") == 2
+
+
+def test_daily_backup(tmp_path, job, monkeypatch):
+    path = tmp_path / "jobs.db"
+    for day in range(1, 11):
+        fake = type("Day", (), {"today": staticmethod(lambda day=day: date(2026, 3, day))})
+        monkeypatch.setattr("jd_agent.store.date", fake)
+        store = Store(path)
+        store.save_job(job)
+        store.delete_job(job.id)
+        store.save_job(job)
+    copies = sorted((tmp_path / "backups").iterdir())
+    assert [c.name for c in copies] == [f"jobs-2026-03-{n:02}.db" for n in range(4, 11)] and store.last_backup() == "2026-03-10"
+    assert all(c.stat().st_mode & 0o777 == 0o600 for c in copies) and (tmp_path / "backups").stat().st_mode & 0o777 == 0o700
+    assert [j.id for j in Store(copies[-1]).jobs()] == [job.id]
+
+
+def test_a_backup_is_made_while_the_app_stays_open(tmp_path, job, monkeypatch):
+    store = Store(tmp_path / "jobs.db")
+    store.save_job(job)
+    monkeypatch.setattr("jd_agent.store.date", type("Day", (), {"today": staticmethod(lambda: date(2030, 1, 2))}))
+    store.delete_job(job.id)
+    assert store.last_backup() == "2030-01-02" and [j.id for j in Store(tmp_path / "backups/jobs-2030-01-02.db").jobs()] == [job.id]
+
+
+def test_a_failed_backup_does_not_stop_the_app(tmp_path, job):
+    (tmp_path / "backups").write_text("a file is in the way")
+    Store(tmp_path / "jobs.db").save_job(job)
+    assert [j.id for j in Store(tmp_path / "jobs.db").jobs()] == [job.id]

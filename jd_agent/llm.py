@@ -15,6 +15,7 @@ import re
 import shutil
 import signal
 import tempfile
+import time
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, TypeVar
 
@@ -24,6 +25,8 @@ from .models import Problem
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
+LIMIT = "Claude's usage limit was reached."
+SIGNED_OUT = "Claude is not signed in on this computer."
 Status = Literal["ready", "signed_out", "missing", "unknown"]
 
 UNTRUSTED = (
@@ -63,6 +66,7 @@ class Claude:
         self.model, self.timeout = model, timeout
         self._path = path
         self._slots = asyncio.Semaphore(parallel)
+        self._stopped: tuple[float, Problem] | None = None  # when Claude last refused all calls
 
     @property
     def path(self) -> str | None:
@@ -97,14 +101,17 @@ class Claude:
 
     async def _run(self, system: str, user: str, shape: type[T], web: bool) -> WebAnswer[T]:
         if not self.path:
-            raise Problem("The claude command was not found. Install Claude Code and sign in, then try again.")
+            raise Problem("The claude command was not found. Install Claude Code and sign in, then try again.", stop=True)
         tools = ["--tools", "WebSearch", "--allowedTools", "WebSearch"] if web else ["--tools", ""]
         command = [
             self.path, "-p", "--model", self.model, *tools, "--strict-mcp-config", "--setting-sources", "",
             "--no-session-persistence", "--system-prompt", system, "--output-format", "stream-json", "--verbose",
             "--json-schema", json.dumps(shape.model_json_schema()),
         ]
+        asked = time.monotonic()
         async with self._slots:
+            if self._stopped and self._stopped[0] >= asked:  # it happened while this call was waiting
+                raise self._stopped[1]
             try:
                 process = await asyncio.create_subprocess_exec(
                     *command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -118,7 +125,12 @@ class Claude:
                 raise Problem(f"Claude did not answer within {self.timeout:.0f} seconds. Try again.") from None
             finally:
                 await stop(process)
-        return _read(out.decode(errors="replace"), err.decode(errors="replace"), shape)
+        try:
+            return _read(out.decode(errors="replace"), err.decode(errors="replace"), shape)
+        except Problem as exc:
+            if exc.stop:
+                self._stopped = time.monotonic(), exc
+            raise
 
 
 async def stop(process: asyncio.subprocess.Process) -> None:
@@ -151,7 +163,8 @@ def _read[T: BaseModel](out: str, err: str, shape: type[T]) -> WebAnswer[T]:
             elif block.get("type") == "tool_result":
                 links.update(_links(block.get("content")))
     if not result or result.get("is_error") or result.get("structured_output") is None:
-        raise Problem(failure(result, err))
+        text = failure(result, err)
+        raise Problem(text, stop=text.startswith((LIMIT, SIGNED_OUT)))
     try:
         value = shape.model_validate(result["structured_output"])
     except ValidationError as exc:
@@ -185,7 +198,7 @@ def failure(result: dict, err: str = "") -> str:
         return "Claude declined to answer this. Try again, or shorten the text."
     low = detail.lower()
     if any(word in low for word in ("/login", "log in", "logged in", "invalid api key", "authenticat", "oauth")):
-        return "Claude is not signed in on this computer. Run `claude` in a terminal, sign in, then try again."
+        return f"{SIGNED_OUT} Run `claude` in a terminal, sign in, then try again."
     if "limit" in low:
-        return f"Claude's usage limit was reached. {detail[:160]}"
+        return f"{LIMIT} {detail[:160]}"
     return f"Claude could not answer: {detail[:200] or 'no answer was returned'}"
