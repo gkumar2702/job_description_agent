@@ -45,12 +45,14 @@ def test_the_page_and_all_its_files_are_served_with_the_policy(client):
     paths = {"/"} | {a.get("src") or a.get("href") for tag, a in Tags().tags if tag in ("script", "link")}
     for script in SCRIPTS:
         paths |= {f"/static/{name.removeprefix('./')}" for name in imports(script.read_text())}
+    paths |= {f"/static/{name}" for name in re.findall(r'url\("(.+?)"\)', STYLE)}
     assert {"/static/main.js", "/static/style.css", "/static/practice.js"} <= paths
     for path in paths:
         answer = client.get(path)
         assert answer.status_code == 200, path
         assert answer.headers["content-security-policy"].startswith("default-src 'self'")
     assert "javascript" in client.get("/static/main.js").headers["content-type"]
+    assert {client.get(path).headers["content-type"] for path in paths if path.endswith(".svg")} == {"image/svg+xml"}
 
 
 def test_every_script_is_used():
@@ -86,7 +88,8 @@ def test_nothing_is_loaded_from_other_websites():
     for tag, attributes in Tags().tags:
         for name in ("src", "href"):
             assert re.match(r"/static/|#", attributes.get(name) or "#"), tag
-    assert not re.search(r"@import|url\(|https?:", STYLE)
+    assert not re.search(r"@import|https?:", STYLE)
+    assert all(re.fullmatch(r'"[a-z]+\.svg"', address) for address in re.findall(r"url\((.*?)\)", STYLE))
     for script in SCRIPTS:
         text = script.read_text()
         assert all(name.startswith("./") for name in imports(text))
@@ -116,3 +119,18 @@ def test_colours_have_enough_contrast():
         for theme in (0, 1):
             low, high = sorted((luminance(colours[text][theme]), luminance(colours[back][theme])))
             assert (high + 0.05) / (low + 0.05) >= 4.5, (text, back, ("light", "dark")[theme])
+
+    # Text directly on the page: the strongest possible mix of the pattern, a marked line and the logo behind it.
+    layers = {name: pair for name, *pair in re.findall(r"--([\w-]+): light-dark\((#\w{8}), (#\w{8})\)", STYLE)}
+    assert set(layers) == {"lines", "marks", "watermark"}
+    for theme in (0, 1):
+        for back in (colours["paper"][theme], colours["glow"][theme]):
+            for layer in ([], ["lines"], ["lines", "marks"], ["lines", "marks", "watermark"]):
+                mixed = [int(back[i:i + 2], 16) for i in (1, 3, 5)]
+                for colour in (layers[name][theme] for name in layer):
+                    alpha = int(colour[7:], 16) / 255
+                    mixed = [old * (1 - alpha) + int(colour[i:i + 2], 16) * alpha for old, i in zip(mixed, (1, 3, 5), strict=True)]
+                ground = luminance("#" + "".join(f"{round(value):02x}" for value in mixed))
+                for text in ("ink", "soft", "accent"):
+                    low, high = sorted((luminance(colours[text][theme]), ground))
+                    assert (high + 0.05) / (low + 0.05) >= 4.5, (text, layer, ("light", "dark")[theme], round((high + 0.05) / (low + 0.05), 2))

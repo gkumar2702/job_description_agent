@@ -1,3 +1,5 @@
+<img src="jd_agent/static/icon.svg" alt="" width="72">
+
 # JD Agent
 
 Turns a job description into interview preparation. It runs on your own computer, with a web page at `http://localhost:8020`.
