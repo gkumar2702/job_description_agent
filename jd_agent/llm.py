@@ -86,7 +86,7 @@ class Claude:
         except (TimeoutError, ValueError, KeyError, TypeError):  # for example an older version without this command
             return "unknown"
         finally:
-            await _stop(process)
+            await stop(process)
         return "ready" if signed_in else "signed_out"
 
     async def ask(self, system: str, user: str, shape: type[T]) -> T:
@@ -117,11 +117,11 @@ class Claude:
             except TimeoutError:
                 raise Problem(f"Claude did not answer within {self.timeout:.0f} seconds. Try again.") from None
             finally:
-                await _stop(process)
+                await stop(process)
         return _read(out.decode(errors="replace"), err.decode(errors="replace"), shape)
 
 
-async def _stop(process: asyncio.subprocess.Process) -> None:
+async def stop(process: asyncio.subprocess.Process) -> None:
     """After a timeout or when the work was cancelled. Does nothing if the process has ended."""
     if process.returncode is None:
         try:
@@ -151,7 +151,7 @@ def _read[T: BaseModel](out: str, err: str, shape: type[T]) -> WebAnswer[T]:
             elif block.get("type") == "tool_result":
                 links.update(_links(block.get("content")))
     if not result or result.get("is_error") or result.get("structured_output") is None:
-        raise Problem(_reason(result, err))
+        raise Problem(failure(result, err))
     try:
         value = shape.model_validate(result["structured_output"])
     except ValidationError as exc:
@@ -176,7 +176,8 @@ def _links(content: object) -> dict[str, str]:
     return {i["url"]: str(i.get("title", "")) for i in items if isinstance(i, dict) and i.get("url")}
 
 
-def _reason(result: dict, err: str) -> str:
+def failure(result: dict, err: str = "") -> str:
+    """Why `claude` gave no answer, in words for the user."""
     lines = str(result.get("result") or err or "").strip().splitlines() or [""]
     detail = lines[0].strip()
     log.warning("claude failed: %s", result.get("stop_reason") or result.get("subtype") or "no result")

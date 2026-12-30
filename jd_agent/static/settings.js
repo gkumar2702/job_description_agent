@@ -5,7 +5,7 @@ import { icon } from "./icons.js";
 import { inline } from "./markdown.js";
 import { resumeBox } from "./resume.js";
 
-const check = () => act("check", async () => { app.state = await get("/api/state"); });
+const check = () => act("check", async () => { app.state = await get("/api/state?check=true"); });
 const checkButton = (id) => [button("Check again", { id, action: "check", wait: "Checking", does: check }), errorNote("check")];
 
 /** Shown wherever Claude is needed first. */
@@ -25,12 +25,8 @@ function message(text) {
 /** Why Gmail can't be used yet, and what to do. */
 export function gmailSteps() {
   return h("div", { class: "stack prose" },
-    h("p", null, message(app.state.gmail.problem || "You are not signed in to Gmail.")),
-    h("ul", null,
-      h("li", null, "To sign in, run ", h("code", null, "jd-agent gmail-login"), " in the terminal. The sign-in opens in the browser."),
-      h("li", null, "If Google refuses your account, add your address as a test user of your Google Cloud project."),
-      h("li", null, "Then come back and choose “Check again”.")),
-    h("p", { class: "soft" }, "The app only reads email. It never sends, changes or deletes any."),
+    h("p", null, message(app.state.gmail.problem)),
+    h("p", { class: "soft" }, "You connect it once, on the Claude website. The app only searches and reads email. It never sends, changes or deletes any."),
     h("div", null, checkButton("check-gmail")));
 }
 
@@ -55,7 +51,7 @@ const CLAUDE = { ready: "Signed in", signed_out: "Not signed in", missing: "Not 
 /** What the app needs, in short, for the side of every page. */
 export function setupState() {
   const { claude, gmail, resume } = app.state;
-  return [["Claude", claude === "ready" || claude === "unknown", CLAUDE[claude]], ["Gmail", gmail.signed_in, gmail.signed_in ? "Signed in" : "Not signed in"], ["Resume", resume, resume ? "Added" : "Not added"]];
+  return [["Claude", claude === "ready" || claude === "unknown", CLAUDE[claude]], ["Gmail", gmail.connected !== false, gmail.connected ? "Connected" : gmail.connected === null ? "Checking" : "Not connected"], ["Resume", resume, resume ? "Added" : "Not added"]];
 }
 
 const state = (good, text) => h("span", { class: `label ${good ? "mark-yes" : "mark-partly"}` }, icon(good ? "yes" : "warning"), text);
@@ -76,8 +72,10 @@ export function settingsPage() {
           : h("p", null, "Run ", h("code", null, "claude"), " in the terminal, sign in, then choose “Check again”."),
         h("div", null, checkButton("check-claude")))),
     section("Gmail", gmail, gmail[1]
-      ? h("div", { class: "stack" }, h("p", null, "The app can only read email. It never sends, changes or deletes any."),
-        h("p", null, "To sign out, run ", h("code", null, "jd-agent gmail-logout"), " in the terminal."))
+      ? h("div", { class: "stack" },
+        app.state.gmail.way === "google" ? h("p", null, "Connected through your Google sign-in. To sign out, run ", h("code", null, "jd-agent gmail-logout"), " in the terminal.")
+          : h("p", null, "Connected through your Claude account. Claude sees the emails that the app lists or opens. Each search uses a little of your Claude plan."),
+        h("p", { class: "soft" }, "The app only searches and reads email. It never sends, changes or deletes any."))
       : gmailSteps())),
     h("div", { class: "stack" }, section("Resume", resume, resumeBox()), section("Appearance", undefined, appearance()))),
     h("p", { class: "soft" }, `JD Agent ${version}`));

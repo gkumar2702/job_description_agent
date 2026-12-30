@@ -51,7 +51,15 @@ It also starts on Linux, but Python answers are not run there, because the sandb
 
 ### Gmail (optional)
 
-The app can only read email. It can't send, change or delete any.
+The app only searches and reads email. It never sends, changes or deletes any.
+
+The app uses the Gmail connection of your Claude account. If you have none yet, connect Gmail once at [claude.ai](https://claude.ai/customize/connectors). Nothing else is needed.
+
+- `claude` searches or opens an email, and the app takes the text from Gmail's own reply. Claude is allowed to search and read only, and is stopped as soon as the reply is there.
+- Claude sees the emails that are listed or opened. Each search uses a little of your Claude plan and takes about 7 seconds.
+- Attached files are not read this way. Download them and choose the file.
+
+**Another way: sign in to Google directly.** This is faster and reads attached files, but needs a Google Cloud project. The app uses it when you are signed in.
 
 1. In [Google Cloud](https://console.cloud.google.com/), create a project and enable the Gmail API.
 2. Set up the consent screen and add yourself as a test user.
@@ -96,7 +104,8 @@ Answers can still be wrong. Check anything you plan to say in an interview.
 
 | File in `jd_agent/` | Task |
 |---|---|
-| `reader.py`, `gmail.py` | files and emails to plain text |
+| `reader.py` | files and emails to plain text |
+| `mailbox.py`, `gmail.py` | job emails through Claude's Gmail connection, or directly from Google |
 | `extract.py` | text to checked details |
 | `questions.py`, `code_check.py` | questions, second check, running code |
 | `try_code.py` | running and comparing the user's code |

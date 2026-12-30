@@ -68,11 +68,11 @@ function mailList() {
   const words = mail.search.toLowerCase();
   const shown = mail.list.filter((m) => `${m.subject} ${m.sender} ${m.snippet}`.toLowerCase().includes(words));
   if (!shown.length) return h("p", { role: "status" }, mail.list.length ? "No email matches this search." : `No job emails in the last ${mail.days} days.`);
-  return h("ul", { class: "plain lines" }, shown.map((m) => h("li", { class: "mail" },
+  return h("div", { class: "stack" }, mail.list.length >= 40 && h("p", { class: "soft" }, "Only the newest 40 emails are listed."), h("ul", { class: "plain lines" }, shown.map((m) => h("li", { class: "mail" },
     h("div", { class: "grow" }, h("h3", null, m.subject || "No subject"), h("p", { class: "soft" }, `${m.sender}, ${day(m.date)}`),
       h("p", { class: "snippet" }, m.snippet), errorNote(`mail-${m.id}`)),
     button("Add", {
-      id: `mail-${m.id}`, action: "mail-add", wait: "Add", "aria-label": `Add ${m.subject}`,
+      id: `mail-${m.id}`, action: "mail-add", wait: "Adding", "aria-label": `Add ${m.subject}`,
       does: () => act("mail-add", async () => {
         try {
           await addJob(() => change("POST", "/api/jobs/gmail", { id: m.id }));
@@ -80,11 +80,11 @@ function mailList() {
           setError(`mail-${m.id}`, error.message);
         }
       }),
-    }))));
+    })))));
 }
 
 function fromGmail() {
-  if (!app.state.gmail.signed_in) return gmailSteps();
+  if (app.state.gmail.connected === false) return gmailSteps();
   if (!mail.list && !busy("mail") && !errorNote("mail")) queueMicrotask(loadMail);
   const list = h("div", null, mail.list && mailList());
   return h("div", { class: "stack" },
@@ -98,7 +98,7 @@ function fromGmail() {
         h("select", { id: "mail-days", value: String(mail.days), onchange: (e) => { mail.days = Number(e.target.value); mail.list = null; loadMail(); } },
           [7, 30, 90, 365].map((n) => h("option", { value: String(n) }, n === 365 ? "year" : `${n} days`)))),
       button("Load again", { id: "mail", wait: "Loading", does: loadMail })),
-    busy("mail") && h("p", { role: "status" }, "Reading the list from Gmail"),
+    busy("mail") && h("p", { role: "status" }, "Reading the list from Gmail. This can take 10 seconds."),
     errorNote("mail"), list);
 }
 
