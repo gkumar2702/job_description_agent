@@ -1,6 +1,6 @@
 """Serves the page with invented data, to look at every screen. Nothing calls Claude or Google.
 
-    .venv/bin/python tests/demo.py --port 8031           # eight jobs, resume, Gmail signed in
+    .venv/bin/python tests/demo.py --port 8031           # eight jobs, resume, Gmail connected
     .venv/bin/python tests/demo.py --port 8031 --bare    # no jobs, no resume, no Gmail, no claude command
 
 The data is in a temporary folder that is deleted at the end. To see errors: search for a company whose name
@@ -332,15 +332,18 @@ class FakeGmail:
     emails = {"m1": ("Interview for Analytics Engineer", FREIGHT), "m2": ("Your application: Data Scientist, Payments", BANK), "m3": ("New role for you: Product Analyst", BOOKS)}
 
     def status(self) -> dict:
-        return {"configured": True, "signed_in": True, "problem": ""}
+        return {"way": "claude", "connected": True, "problem": ""}
 
-    def list_jobs(self, days: int = 30, limit: int = 40) -> list[MailItem]:
+    async def check(self) -> None:
+        pass
+
+    async def list_jobs(self, days: int = 30) -> list[MailItem]:
         if days == 365:
-            raise Problem("Google didn't answer. Check the internet connection and try again.")
+            raise Problem("Gmail didn't answer. Try again.")
         return [MailItem(id=key, subject=subject, sender="Invented Recruiter <jobs@example.com>", date=f"2026-01-0{9 - n}T09:00:00+00:00", snippet=text[:160])
                 for n, (key, (subject, text)) in enumerate(self.emails.items())]
 
-    def read(self, message_id: str) -> Source:
+    async def read(self, message_id: str) -> Source:
         subject, text = self.emails[message_id]
         return Source(text=text, title=subject, sender="jobs@example.com", kind="gmail")
 

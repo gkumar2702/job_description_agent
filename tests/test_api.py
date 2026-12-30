@@ -14,12 +14,15 @@ from .conftest import JD_TEXT, FakeLLM
 
 class FakeGmail:
     def status(self):
-        return {"configured": True, "signed_in": False, "problem": "Run jd-agent gmail-login."}
+        return {"way": "claude", "connected": False, "problem": "Not connected."}
 
-    def list_jobs(self, days):
+    async def check(self):
+        self.checked = True
+
+    async def list_jobs(self, days):
         return [MailItem(id="m1", subject="Job", sender="a@example.com", date="2026-12-01T10:00:00+00:00")]
 
-    def read(self, message_id):
+    async def read(self, message_id):
         if message_id != "m1":
             raise Problem("This email doesn't exist any more.")
         return Source(text=JD_TEXT, title="Job", kind="gmail")
@@ -262,3 +265,11 @@ def test_code_can_be_run_before_and_with_the_answer(client, job_id, question_id)
     assert client.post("/api/questions/nothing/run", json={"answer": right}).status_code == 404
     assert client.post(f"{path}/answer", json={"answer": right}).json()["attempt"]["run"]["verdict"] == "right"
     assert client.post(f"{path}/answer", json={"answer": "I would rank the rows per customer."}).json()["attempt"]["run"] is None
+
+
+def test_check_again_looks_at_gmail_once_more(settings):
+    mail = FakeGmail()
+    with TestClient(api.create_app(settings, FakeLLM(), mail), base_url="http://localhost:8020") as client:
+        mail.checked = False
+        assert client.get("/api/state").json()["gmail"]["connected"] is False and not mail.checked
+        assert client.get("/api/state?check=true").status_code == 200 and mail.checked

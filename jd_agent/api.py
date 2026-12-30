@@ -23,6 +23,7 @@ from . import __version__, export, extract, practice, questions, reader, researc
 from .config import Settings
 from .gmail import Gmail
 from .llm import LLM, Claude
+from .mailbox import Mailbox
 from .models import (
     FACTS,
     ROUNDS,
@@ -145,7 +146,7 @@ class BodyLimit:
         await self.app(scope, limited if scope["type"] == "http" else receive, send)
 
 
-def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: Gmail | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: Mailbox | None = None) -> FastAPI:
     settings = settings or Settings()
     settings.make_home()
     store = Store(settings.database)
@@ -154,11 +155,14 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
     model = llm or Claude(settings.model, settings.timeout, settings.parallel)
     # Work that the user watches has its own places, so that it doesn't wait behind 30 questions.
     quick = llm or Claude(settings.model, settings.timeout, 2)
-    mail = gmail or Gmail(settings)
+    mail = gmail or Mailbox(Gmail(settings), lambda: getattr(model, "path", None))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        checking = asyncio.create_task(mail.check())
         yield
+        checking.cancel()
+        await asyncio.gather(checking, return_exceptions=True)
         await tasks.close()
         store.close()
 
@@ -275,7 +279,9 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
         return {"status": "ok", "app": "jd-agent", "version": __version__}
 
     @app.get("/api/state")
-    async def state() -> dict:
+    async def state(check: bool = False) -> dict:
+        if check:
+            await mail.check()
         saved = store.resume()
         return {
             "version": __version__, "rounds": ROUNDS, "model": settings.model,
@@ -310,7 +316,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
 
     @app.post("/api/jobs/gmail", status_code=201)
     async def add_gmail(body: NewGmail) -> dict:
-        return add_job(await asyncio.to_thread(mail.read, body.id))
+        return add_job(await mail.read(body.id))
 
     @app.get("/api/jobs/{job_id}")
     async def show(job_id: str) -> dict:
@@ -473,7 +479,7 @@ def create_app(settings: Settings | None = None, llm: LLM | None = None, gmail: 
 
     @app.get("/api/gmail")
     async def emails(days: Annotated[int, Query(ge=1, le=365)] = 30) -> list[dict]:
-        return [m.model_dump(mode="json") for m in await asyncio.to_thread(mail.list_jobs, days)]
+        return [m.model_dump(mode="json") for m in await mail.list_jobs(days)]
 
     # Export
 

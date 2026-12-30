@@ -240,6 +240,18 @@ def read_message(raw: bytes) -> Source:
     return Source(text=_limit(text), title=header(message["subject"]), sender=header(message["from"]), kind="email")
 
 
+def read_mail_text(text: str, subject: str, sender: str, files: list[str]) -> Source:
+    """Read an email whose text Gmail has already taken out. Attached files are only named."""
+    text = re.sub(r"!\[[^\]\n]*\]\([^)\s]*\)", " ", text)  # pictures
+    text = _mail_text(re.sub(r"\[([^\]\n]*)\]\((https?://[^)\s]+)\)", lambda m: m[1] if len(m[2]) > 90 or m[1] == m[2] else f"{m[1]} {m[2]}", text))
+    note = f"This way does not read attached files ({', '.join(files)[:200]}). Download the file in Gmail, then use “Choose a file”." if files else ""
+    if len(text) < MIN_FILE:
+        raise Problem(note or "The email has almost no text. Open it, copy the job description and paste it.")
+    if note and len(text) < SHORT_BODY:
+        text += f"\n\n[{note}]"
+    return Source(text=_limit(text), title=header(subject), sender=header(sender), kind="gmail")
+
+
 def header(value: object) -> str:
     """A readable subject or sender, also when it is encoded (=?UTF-8?...)."""
     try:

@@ -277,8 +277,16 @@ app.catchUp = async () => {
     if (error instanceof ApiError) return;
     throw error;
   }
+  awaitGmail();
   if (route === app.route && (route.page === "job" || route.page === "jobs")) await poll();
 };
+
+/** After its start the app looks for a few seconds whether Gmail is connected. */
+let gmailTimer;
+function awaitGmail() {
+  clearTimeout(gmailTimer);
+  if (app.state?.gmail.connected === null && !document.hidden) gmailTimer = setTimeout(app.catchUp, 2000);
+}
 
 setInterval(() => {
   if (document.hidden) return;
@@ -331,6 +339,7 @@ async function load() {
   }
   paint();
   schedule();
+  awaitGmail();
 }
 
 const places = session.get("places", {});
